@@ -6442,6 +6442,28 @@ def _parse_repair_cost(html: str) -> "int | None":
     return None
 
 
+# Vehicle repairs are done by the city's Construction Company. While the company
+# is itself under repair the repairs page shows "The <City> Construction Company
+# is currently closed for business while under going repairs. Try again later.."
+_REPAIR_SHOP_CLOSED = -2  # handle_check_vehicle result: hold travel
+
+
+def _construction_company_closed(soup) -> bool:
+    fail = soup.find("div", id="fail")
+    if not fail:
+        return False
+    text = fail.get_text(" ", strip=True).lower()
+    return "construction company" in text and "closed for business" in text
+
+
+def _hold_travel_construction_closed(state: GameState, who: str):
+    """Construction Company closed: put own-vehicle travel on hold until the
+    repairs journal arrives (same wait and fallback as a booked repair)."""
+    _mark_vehicle_in_repair()
+    state.add_log(f"{who}: Construction Company is closed for repairs — travel on hold until "
+                  f"the vehicle repaired journal arrives (max {_VEHICLE_REPAIR_FALLBACK // 60}m).")
+
+
 def handle_check_vehicle(action: Action, state: GameState) -> int:
     _nav(_u(_REPAIRS_URL), state)
     if not _check_session(state):
@@ -6455,6 +6477,9 @@ def handle_check_vehicle(action: Action, state: GameState) -> int:
         state.add_log("Check vehicle: no vehicle available.")
         state.vehicle_health = None
         return 0
+    if _construction_company_closed(soup):
+        _hold_travel_construction_closed(state, "Check vehicle")
+        return _REPAIR_SHOP_CLOSED
     # Game shows this div when vehicle is at full health and needs no repairs
     no_repairs = soup.find("div", id="fail")
     if no_repairs and "doesn't need any repairs" in no_repairs.get_text():
@@ -6487,6 +6512,9 @@ def handle_repair_vehicle(action: Action, state: GameState) -> bool:
         state.add_log("Repair vehicle: no vehicle to repair.")
         return False
     repair_soup = BeautifulSoup(state.page_html, "html.parser")
+    if _construction_company_closed(repair_soup):
+        _hold_travel_construction_closed(state, "Repair vehicle")
+        return False
     no_repairs = repair_soup.find("div", id="fail")
     if no_repairs and "doesn't need any repairs" in no_repairs.get_text():
         state.add_log("Repair vehicle: vehicle doesn't need any repairs.")
@@ -6579,7 +6607,7 @@ def _drug_stock_travel_check(state: GameState) -> bool:
 
 
 def handle_travel(action: Action, state: GameState) -> int:
-    global _travel_warrant_cooldown_until, _deferred_travel
+    global _travel_warrant_cooldown_until, _deferred_travel, _pending_vehicle_travel_target
     target = action.params.get("target_city", "")
     method = action.params.get("method", "airport")
     # A lockdown doesn't stop the character going to its own home city, and the
@@ -6710,6 +6738,10 @@ def handle_travel(action: Action, state: GameState) -> int:
                           f"(up to {vehicle_repair_remaining() // 60 + 1}m left).")
             return 0
         pct = handle_check_vehicle(Action("check_vehicle"), state)
+        if pct == _REPAIR_SHOP_CLOSED:
+            _pending_vehicle_travel_target = target
+            state.add_log(f"Travel: travel to {target} on hold — resumes when the vehicle repaired journal arrives.")
+            return 0
         if pct == -1:
             # Repairs page redirected to local.asp — attempt travel anyway.
             state.add_log("Travel: repairs page unavailable (local redirect) — attempting travel anyway.")
@@ -6720,7 +6752,6 @@ def handle_travel(action: Action, state: GameState) -> int:
         elif pct == 0:
             ok = handle_repair_vehicle(Action("repair_vehicle"), state)
             if ok:
-                global _pending_vehicle_travel_target
                 _pending_vehicle_travel_target = target
                 state.add_log(f"Travel: vehicle sent for repair — travel to {target} deferred until repair complete.")
                 return 1
@@ -6746,6 +6777,10 @@ def handle_travel(action: Action, state: GameState) -> int:
         if not _check_session(state):
             return 0
         soup = BeautifulSoup(state.page_html, "html.parser")
+        if _construction_company_closed(soup):
+            _hold_travel_construction_closed(state, "Travel")
+            _pending_vehicle_travel_target = target
+            return 0
         breakdown = soup.find(lambda tag: tag.name and "out of the blue, your" in tag.get_text(strip=True).lower())
         if breakdown:
             state.add_log(f"Travel: vehicle broke down en route to {target} — booking repair.")
