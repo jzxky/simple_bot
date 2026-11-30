@@ -6079,30 +6079,30 @@ def handle_check_comms(action: Action, state: GameState):
                         sender = conv.get("other_player", "Unknown")
                         state.push_notification("new_message", f"New message from {sender}: {conv.get('subject', '')}")
 
-                    if c_snap.get("middling", {}).get("enabled", False):
+                    from tasks.middling import MIDDLING_RANKS
+                    from state import norm_rank
+                    msgs = conv.get("messages", [])
+                    # Only the dealing ranks can run !middle: anyone else ignores requests.
+                    if (c_snap.get("middling", {}).get("enabled", False)
+                            and norm_rank(state.rank) in MIDDLING_RANKS):
                         from tasks.middling import parse_middle_command, validate_middle_players, _middling_queue
-                        msgs = conv.get("messages", [])
                         old_msg_count = existing.get("_middling_parsed_count", 0)
                         latest_msg = msgs[0] if msgs else {}  # game lists threads newest-first
                         m_sender = latest_msg.get("from", "Unknown")
                         if (msgs and len(msgs) > old_msg_count
                                 and m_sender.lower() != (state.own_name or "").lower()):
                             body_text = latest_msg.get("body", "")
-                            first_line = body_text.split("\n", 1)[0].strip() if body_text else ""
-                            state.add_log(f"Middling parser: new msg from {m_sender} — first line: {first_line!r}")
                             from tasks.middling import looks_like_bot_reply, is_blacklisted
                             parsed = parse_middle_command(body_text)
                             if parsed and looks_like_bot_reply(body_text):
-                                state.add_log("Middling parser: ignored — looks like a bot reply, not a command")
                                 parsed = None
                             elif parsed and is_blacklisted(m_sender, c_snap):
-                                state.add_log(f"Middling parser: ignored — {m_sender} is on the middling blacklist")
+                                state.add_log(f"Middling command from {m_sender} ignored: on the middling blacklist")
                                 parsed = None
                             elif parsed:
                                 from tasks.middling import describe_command, notify_sender, may_send_rejection, reply_label
                                 parsed.update(sender=m_sender, conv_id=cid)
                                 cmd_txt = describe_command(parsed)
-                                state.add_log(f"Middling parser: matched {cmd_txt}")
                                 if _middling_queue is not None:
                                     err = validate_middle_players(parsed["runner"], parsed["buyer"])
                                     if parsed["unknown"]:
@@ -6116,11 +6116,13 @@ def handle_check_comms(action: Action, state: GameState):
                                     else:
                                         _middling_queue.put(parsed)
                                         state.add_log(f"Middling command queued from {m_sender}: {cmd_txt}")
-                            elif not parsed:
-                                state.add_log("Middling parser: no !middle command found in message")
                             conv["_middling_parsed_count"] = len(msgs)
                         elif "_middling_parsed_count" in existing:
                             conv["_middling_parsed_count"] = existing["_middling_parsed_count"]
+                    else:
+                        # Mark what arrived as seen, so a request sent while the bot couldn't
+                        # middle isn't run later once it can.
+                        conv["_middling_parsed_count"] = len(msgs)
 
                     # Banking careers: a new message saying "add" asks to be
                     # added as a laundering contact — establish a deal with
