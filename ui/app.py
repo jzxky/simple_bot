@@ -1168,6 +1168,7 @@ def status():
         "event_boss_enabled": cfg.load().get("event_boss", {}).get("enabled", False),
         "event_consumables": s.event_consumables,
         "settings_rev": __import__("settings_rev").get(),
+        "actions_rev": action_log.revision(),
         "remote": _remote_status_payload(),
         "last_gym_use": _get_last_gym_use(),
         "casino_release_at": _get_casino_release_at(),
