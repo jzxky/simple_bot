@@ -138,6 +138,12 @@ _warrants_request: queue.Queue = queue.Queue(maxsize=1)
 _warrants_result: queue.Queue = queue.Queue(maxsize=1)
 _turn_in_warrant_queue: queue.Queue = queue.Queue()
 _travel_queue: queue.Queue = queue.Queue()
+
+# City > Airport tab: the last trip it started and, when "retry" is on and the
+# airport was unavailable, when the next attempt runs.
+AIRPORT_RETRY_SECS = 600
+_airport_task_lock = threading.Lock()
+_airport_task: dict = {}
 _travel_dests_request: queue.Queue = queue.Queue(maxsize=1)
 _travel_dests_result: queue.Queue = queue.Queue(maxsize=1)
 _clear_earn_event = threading.Event()
@@ -671,13 +677,23 @@ def _run(c: dict):
                 # Travel requests — a manual travel request always wins; finish the
                 # crime tab first so it isn't left running against a stale city.
                 if not _travel_queue.empty():
+                    from_tab = False
                     try:
                         params = _travel_queue.get_nowait()
+                        from_tab = params.pop("_airport_tab", False)
                         if state.agg_tab_active and _agg_task is not None:
                             _agg_task.stop_tab(state)
                         executor.execute(Action("travel", **params), state)
+                        if from_tab:
+                            _airport_task_finished(state)
                     except Exception as e:
                         state.add_log(f"Travel error: {e}")
+                        if from_tab:
+                            _airport_task_finished(state, error=str(e))
+
+                # City > Airport tab: retry while the airport was unavailable.
+                if _airport_retry_due():
+                    _queue_airport_task(state)
 
                 # Resume deferred travel once the travel timer is free
                 try:
@@ -1322,6 +1338,71 @@ def request_turn_in_warrant(url: str, case_id: str):
 
 def request_travel(target_city: str, method: str):
     _travel_queue.put({"target_city": target_city, "method": method})
+
+
+def request_airport_task(target_city: str, method: str, retry: bool):
+    """Start a trip from the City > Airport tab. With retry on, an airport
+    that redirects to local.asp is tried again every 10 minutes."""
+    with _airport_task_lock:
+        _airport_task.clear()
+        _airport_task.update({
+            "target_city": target_city, "method": method, "retry": bool(retry),
+            "status": "queued", "message": "Waiting for the bot to pick it up.",
+            "attempts": 0, "updated_at": time.time(), "next_retry_at": None,
+        })
+    _travel_queue.put({"target_city": target_city, "method": method, "_airport_tab": True})
+
+
+def cancel_airport_task():
+    """Stop a pending retry from the City > Airport tab."""
+    with _airport_task_lock:
+        if _airport_task.get("status") == "retrying":
+            _airport_task.update({"status": "cancelled", "next_retry_at": None,
+                                  "message": "Retry cancelled.", "updated_at": time.time()})
+
+
+def get_airport_task() -> dict:
+    with _airport_task_lock:
+        return dict(_airport_task)
+
+
+def _airport_retry_due() -> bool:
+    with _airport_task_lock:
+        nxt = _airport_task.get("next_retry_at")
+        return _airport_task.get("status") == "retrying" and bool(nxt) and time.time() >= nxt
+
+
+def _queue_airport_task(state):
+    with _airport_task_lock:
+        _airport_task.update({"status": "queued", "next_retry_at": None, "updated_at": time.time()})
+        target, method = _airport_task["target_city"], _airport_task["method"]
+    state.add_log(f"Airport: retrying travel to {target}.")
+    _travel_queue.put({"target_city": target, "method": method, "_airport_tab": True})
+
+
+def _airport_task_finished(state, error: str = ""):
+    """Record the outcome of an Airport-tab trip and schedule a retry if the
+    airport was unavailable and retry is on."""
+    import executor as _ex
+    out = _ex.last_travel_outcome() or {}
+    ok = bool(out.get("ok")) and not error
+    code = "error" if error else out.get("code", "")
+    message = error or out.get("message", "") or ("Done." if ok else "Travel failed.")
+    with _airport_task_lock:
+        _airport_task["attempts"] = _airport_task.get("attempts", 0) + 1
+        _airport_task["updated_at"] = time.time()
+        _airport_task["message"] = message
+        if ok:
+            _airport_task.update({"status": "done", "next_retry_at": None})
+        elif code == "deferred":
+            _airport_task.update({"status": "deferred", "next_retry_at": None})
+        elif code == "airport_unavailable" and _airport_task.get("retry"):
+            _airport_task.update({"status": "retrying",
+                                  "next_retry_at": time.time() + AIRPORT_RETRY_SECS})
+            state.add_log(f"Airport: unavailable — retrying travel to "
+                          f"{_airport_task['target_city']} in {AIRPORT_RETRY_SECS // 60} minutes.")
+        else:
+            _airport_task.update({"status": "failed", "next_retry_at": None})
 
 
 def request_use_skill(params: dict):

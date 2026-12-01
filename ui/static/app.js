@@ -2835,6 +2835,7 @@ function pollStatus() {
         _applyProgress(document.getElementById("stat-respect-bg"), document.getElementById("stat-respect-pct"), isNaN(rPct) ? null : rPct);
       }
       updateTimers(d.timers || {}, d.server_time, d.agg_pro_active, d.in_jail ? d.jail_release_secs : null, d.flight_departs_at || null, d.hospital_release_at || null);
+      if (document.getElementById("city-airport")?.classList.contains("active")) apRender(d.airport_task);
       // On login (transition to logged_in), refresh the auto-jail partner list
       // now that own occupation/home city are known.
       if (d.logged_in && !_botState.logged_in) loadAutoJailPartners();
@@ -4408,6 +4409,98 @@ function submitTravel() {
     })
     .catch(() => { errEl.textContent = "Request failed."; errEl.style.display = ""; })
     .finally(() => { btn.disabled = false; });
+}
+
+// ── City > Airport tab ───────────────────────────────────────────────────────
+
+let _apDests = [];
+
+function apOpen() {
+  apLoadDests();
+  fetch("/tasks/airport").then(r => r.json()).then(d => apRender(d.task)).catch(() => {});
+}
+
+function apLoadDests() {
+  const method = document.getElementById("ap-method").value;
+  const sel = document.getElementById("ap-dest");
+  const prev = sel.value;
+  document.getElementById("ap-retry-row").style.display = method === "airport" ? "" : "none";
+  sel.innerHTML = '<option value="">— Loading... —</option>';
+  document.getElementById("ap-dest-meta").textContent = "--";
+  fetch("/tasks/travel_destinations?method=" + method)
+    .then(r => r.json())
+    .then(d => {
+      if (d.error) {
+        sel.innerHTML = '<option value="">— Unavailable —</option>';
+        _apMsg(d.error, false);
+        return;
+      }
+      _apDests = d.destinations || [];
+      const ignoreClosed = (document.getElementById("travel_ignore_closed") || {checked: false}).checked;
+      sel.innerHTML = '<option value="">— Select destination —</option>' +
+        _apDests.map(o => `<option value="${escHtml(o.value)}"${o.open === false && !ignoreClosed ? " disabled" : ""}>${escHtml(o.label)}</option>`).join("");
+      if (_apDests.some(o => o.value === prev)) sel.value = prev;
+      if (!_apDests.length && method === "airport") {
+        _apMsg("No flights listed — the airport may be unavailable. You can still start a trip with retry on.", false);
+      }
+      apDestChanged();
+    })
+    .catch(() => { sel.innerHTML = '<option value="">— Error —</option>'; });
+}
+
+function apDestChanged() {
+  const val = document.getElementById("ap-dest").value;
+  const dest = _apDests.find(o => o.value === val);
+  document.getElementById("ap-dest-meta").textContent =
+    dest && dest.costs ? dest.costs + (dest.minutes ? " · " + dest.minutes + " min" : "") : "--";
+}
+
+function _apMsg(text, ok) {
+  const el = document.getElementById("ap-msg");
+  el.textContent = text;
+  el.className = "profile-sale-msg hosp-msg " + (ok === null ? "" : ok ? "ok" : "bad");
+  el.hidden = !text;
+}
+
+function apRender(t) {
+  const cancelBtn = document.getElementById("ap-cancel-btn");
+  if (!t || !t.status) { cancelBtn.hidden = true; return; }
+  const where = t.target_city + (t.method === "airport" ? " (flight)" : " (own vehicle)");
+  let text = "", ok = null;
+  if (t.status === "queued") text = `Travel to ${where}: starting…`;
+  else if (t.status === "done") { text = `Travel to ${where}: ${t.message}`; ok = true; }
+  else if (t.status === "deferred") text = `Travel to ${where}: ${t.message}`;
+  else if (t.status === "cancelled") text = `Travel to ${where}: retry cancelled.`;
+  else if (t.status === "retrying") {
+    const mins = Math.max(0, Math.ceil((t.next_retry_at - Date.now() / 1000) / 60));
+    text = `Travel to ${where}: ${t.message} Retrying in ${mins} min (attempt ${t.attempts}).`;
+    ok = false;
+  } else { text = `Travel to ${where}: ${t.message}`; ok = false; }
+  cancelBtn.hidden = t.status !== "retrying";
+  _apMsg(text, ok);
+}
+
+function apSubmit() {
+  const method = document.getElementById("ap-method").value;
+  const target = document.getElementById("ap-dest").value;
+  const retry = document.getElementById("ap-retry").checked;
+  if (!target) { _apMsg("Select a destination.", false); return; }
+  const btn = document.getElementById("ap-submit-btn");
+  btn.disabled = true;
+  fetch("/tasks/airport", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({target_city: target, method, retry}),
+  })
+    .then(r => r.json())
+    .then(d => { if (d.error) _apMsg(d.error, false); else apRender(d.task); })
+    .catch(() => _apMsg("Request failed.", false))
+    .finally(() => { btn.disabled = false; });
+}
+
+function apCancel() {
+  fetch("/tasks/airport/cancel", {method: "POST"})
+    .then(r => r.json()).then(d => apRender(d.task)).catch(() => {});
 }
 
 // ── Quick Travel Overlay ──────────────────────────────────────────────────────

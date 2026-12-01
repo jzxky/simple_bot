@@ -1182,6 +1182,7 @@ def status():
         "drug_store_last_restock_at": cfg.load().get("drug_store", {}).get("last_restock_at", ""),
         "is_git_repo": _is_git_repo(),
         "flight_departs_at": s.flight_departs_at,
+        "airport_task": bot.get_airport_task(),
         "vehicle_health": s.vehicle_health,
         "char_history_updated_at": s.char_history_updated_at,
         "hospital_release_at": s.hospital_release_at,
@@ -2866,6 +2867,35 @@ def tasks_travel():
         return jsonify({"error": "target_city is required."}), 400
     bot.request_travel(target, method)
     return jsonify({"ok": True})
+
+
+@app.route("/tasks/airport", methods=["GET"])
+def tasks_airport_status():
+    return jsonify({"task": bot.get_airport_task()})
+
+
+@app.route("/tasks/airport", methods=["POST"])
+def tasks_airport():
+    """City > Airport tab: start a trip (own vehicle or flight), optionally
+    retrying every 10 minutes while the airport is unavailable."""
+    if not bot.is_running():
+        return jsonify({"error": "Bot must be running."}), 400
+    data = request.get_json() or {}
+    target = (data.get("target_city") or "").strip()
+    method = data.get("method", "airport")
+    if method not in ("airport", "own_vehicle"):
+        return jsonify({"error": "Unknown travel method."}), 400
+    if not target:
+        return jsonify({"error": "Select a destination."}), 400
+    retry = bool(data.get("retry")) and method == "airport"
+    bot.request_airport_task(target, method, retry)
+    return jsonify({"ok": True, "task": bot.get_airport_task()})
+
+
+@app.route("/tasks/airport/cancel", methods=["POST"])
+def tasks_airport_cancel():
+    bot.cancel_airport_task()
+    return jsonify({"ok": True, "task": bot.get_airport_task()})
 
 
 @app.route("/restart", methods=["POST"])
