@@ -6808,12 +6808,19 @@ def handle_travel(action: Action, state: GameState) -> int:
 
     soup = BeautifulSoup(state.page_html, "html.parser")
 
-    # Check if already booked
-    for td in soup.find_all("td"):
-        if state.own_name and state.own_name.lower() in td.get_text(strip=True).lower():
-            state.add_log("Travel: flight already booked.")
-            _set_flight_timer(soup, state)
-            return 1
+    # Already holding a seat on the next flight? (Bookings table row with our
+    # name, or the Cancel Booking button.)
+    booked = travel_parser.own_airport_booking(state.page_html, state.own_name)
+    if booked:
+        _set_flight_timer(soup, state)
+        where = booked["destination"]
+        if where and where.lower() != target.lower():
+            state.add_log(f"Travel: already booked on the next flight to {where} — "
+                          f"not booking {target}.")
+            return 0
+        state.add_log(f"Travel: flight to {where or target} already booked"
+                      f"{' (ticket #' + booked['ticket'] + ')' if booked['ticket'] else ''}.")
+        return 1
 
     dest_select = soup.find("select", attrs={"name": "destination"})
     if not dest_select:
@@ -6836,17 +6843,30 @@ def handle_travel(action: Action, state: GameState) -> int:
     minutes = dest["minutes"] or "?"
     page = browser.page()
     page.select_option("select[name='destination']", match)
-    page.click("input[name='action']")
+    # Scope the click to the booking form: the bookings form above it has its
+    # own name="action" submit (Cancel Booking) once a seat is held.
+    page.click("form:has(select[name='destination']) input[type='submit'][name='action']")
     page.wait_for_load_state("domcontentloaded")
     _refresh_state(state)
 
-    _set_flight_timer(soup, state)
+    html = browser.page().content()
+    ok, msg = travel_parser.airport_booking_result(html)
+    if ok is False:
+        state.add_log(f"Travel: flight to {target} not booked — {msg}")
+        return 0
+    if ok is None and not travel_parser.own_airport_booking(html, state.own_name):
+        state.add_log(f"Travel: flight to {target} not booked — no confirmation on the airport page.")
+        return 0
+
+    _set_flight_timer(BeautifulSoup(html, "html.parser"), state)
     state.add_log(f"Travel: flight to {target} booked ({minutes} min travel time).")
     return 1
 
 
 def _set_flight_timer(soup, state: GameState):
-    """Parse data-date-end from the airport timer div and store in state."""
+    """Parse data-date-end from the airport's "Next flight leaves in" timer
+    (<div class="timer_tip" data-date-end=... data-text-end="Taking off...">)
+    and store it in state."""
     from state import SERVER_TIME_FMT
     import time as _time
     timer_div = soup.find(attrs={"data-date-end": True, "data-text-end": True})
