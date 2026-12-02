@@ -35,6 +35,12 @@ PURCHASE_COOLDOWN_SECS = 30 * 60
 # After a withdrawal fails to reach the reserve (bank too low), don't retry for this long.
 WITHDRAW_BACKOFF_SECS = 5 * 60
 MAX_CONSECUTIVE_ERRORS = 3
+# Each poll runs on the bot thread, so a failing one holds every other task up
+# for the whole navigation timeout. After an error, wait this long times the
+# number of errors in a row before polling again...
+ERROR_BACKOFF_SECS = 30
+# ...and once the tab is closed for repeated errors, keep it closed this long.
+REOPEN_AFTER_ERRORS_SECS = 5 * 60
 
 
 def load_drug_store_state() -> dict:
@@ -94,6 +100,8 @@ class DrugStoreTask(Task):
         self._page = None
         self._withdraw_backoff_until: float = 0.0
         self._errors = 0
+        self._error_backoff_until: float = 0.0
+        self._reopen_after: float = 0.0
 
     # ------------------------------------------------------------------
     # Scheduler side — only opens the tab
@@ -118,6 +126,8 @@ class DrugStoreTask(Task):
     def can_run(self, state: GameState) -> bool:
         if state.drug_store_tab_active:
             return False
+        if time.time() < self._reopen_after:
+            return False
         return self._stop_reason(state) is None
 
     def blocked_reasons(self, state):
@@ -125,6 +135,8 @@ class DrugStoreTask(Task):
         reasons = []
         if state.drug_store_tab_active:
             reasons.append("Tab running")
+        elif time.time() < self._reopen_after:
+            reasons.append("Pausing after errors")
         if not state.logged_in:
             reasons.append("Not logged in")
         if state.in_jail:
@@ -146,6 +158,7 @@ class DrugStoreTask(Task):
             state.add_log(f"Drug Store: failed to open tab: {e}")
             return
         self._errors = 0
+        self._error_backoff_until = 0.0
         self.last_checked_at = 0.0
         state.drug_store_tab_active = True
         state.add_log(f"Drug Store: watching in a new tab (every {interval_secs()}s).")
@@ -158,7 +171,7 @@ class DrugStoreTask(Task):
         now = time.time()
         if self.purchase_cooldown_until > now:
             return self.purchase_cooldown_until
-        return self.last_checked_at + interval_secs()
+        return max(self.last_checked_at + interval_secs(), self._error_backoff_until)
 
     def tick_drug_store(self, state: GameState):
         import bot as _bot
@@ -175,6 +188,11 @@ class DrugStoreTask(Task):
         if time.time() < self.next_poll_at():
             return
 
+        if self._page is None:
+            # Never poll without a tab of our own: use_page(None) is the main tab.
+            self._finish(state, reason="tab missing")
+            return
+
         saved_html, saved_url = state.page_html, state.current_url
         try:
             with browser.use_page(self._page):
@@ -186,11 +204,30 @@ class DrugStoreTask(Task):
             self._errors += 1
             state.add_log(f"Drug Store (tab): error — {e}")
             if self._errors >= MAX_CONSECUTIVE_ERRORS:
-                self._finish(state, reason=f"{self._errors} errors in a row")
+                self._reopen_after = time.time() + REOPEN_AFTER_ERRORS_SECS
+                self._finish(state, reason=f"{self._errors} errors in a row — "
+                                           f"reopening in {REOPEN_AFTER_ERRORS_SECS // 60}m")
+            else:
+                self._error_backoff_until = time.time() + ERROR_BACKOFF_SECS * self._errors
+                # A tab that hung once tends to hang again: poll from a fresh one.
+                self._replace_tab(state)
         finally:
             # Between ticks, state.page_html/current_url must keep describing the
             # main tab — many unrelated handlers read them assuming that.
             state.page_html, state.current_url = saved_html, saved_url
+
+    def _replace_tab(self, state: GameState):
+        old, self._page = self._page, None
+        if old is not None:
+            browser.close_page(old)
+        try:
+            self._page = browser.new_page()
+        except Exception as e:
+            if browser.is_lost_error(e):
+                raise
+            # With no tab of its own a poll would drive the main tab, so stop.
+            self._reopen_after = time.time() + REOPEN_AFTER_ERRORS_SECS
+            self._finish(state, reason=f"couldn't open a fresh tab: {e}")
 
     def _finish(self, state: GameState, reason: str = ""):
         if self._page is not None:
