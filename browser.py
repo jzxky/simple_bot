@@ -438,11 +438,102 @@ def check_radio(pg: Page, selector: str, timeout: "float | None" = None):
     raise err
 
 
+NAV_TIMEOUT_MS = 30000
+# Once the server has answered, how long the page gets to finish parsing
+# before we stop it and use what arrived (at least this long, even when the
+# response itself was slow).
+_MIN_PARSE_MS = 10000
+
+
+class NavTimeout(Exception):
+    """The server answered but the page never reached DOMContentLoaded, and
+    what arrived isn't a usable game page. Worded like Playwright's own goto
+    timeout so callers that classify errors by message treat it the same."""
+
+
+def _goto_loaded(pg: Page, url: str, timeout_ms: int = NAV_TIMEOUT_MS):
+    """pg.goto(url, wait_until="domcontentloaded"), split in two steps so a
+    page that hangs part-way neither costs the whole timeout for nothing nor
+    leaves us guessing why:
+
+    1. Wait for the server's response ("commit"). If it never comes, the
+       server really isn't answering — Playwright's own timeout error is
+       raised unchanged.
+    2. Wait for DOMContentLoaded. A script or stylesheet the page pulls in can
+       hang and hold the page in "loading" even though the game's HTML has
+       all arrived. Then stop the page (window.stop()) and carry on if every
+       form field the server sent made it into the page; otherwise raise,
+       naming the requests that were still hanging."""
+    pending: dict = {}
+
+    def on_request(req):
+        pending[id(req)] = req.url
+
+    def on_done(req):
+        pending.pop(id(req), None)
+
+    pg.on("request", on_request)
+    pg.on("requestfinished", on_done)
+    pg.on("requestfailed", on_done)
+    try:
+        started = time.monotonic()
+        resp = pg.goto(url, wait_until="commit", timeout=timeout_ms)
+        spent_ms = int((time.monotonic() - started) * 1000)
+        try:
+            pg.wait_for_load_state("domcontentloaded",
+                                   timeout=max(_MIN_PARSE_MS, timeout_ms - spent_ms))
+            return
+        except Exception as e:
+            if is_lost_error(e):
+                raise
+            hang = e
+        stuck = [u for u in pending.values() if u != resp.url] if resp else list(pending.values())
+        stuck_txt = ", ".join(stuck[:3]) or "nothing pending (the page itself was slow)"
+        if _stop_and_check_complete(pg, resp):
+            print(f"[browser] {url} hung while loading ({stuck_txt}) — stopped it; "
+                  f"the page was complete, so carrying on.")
+            return
+        raise NavTimeout(
+            f"Page.goto: Timeout {timeout_ms}ms exceeded — the server answered but the page "
+            f"never finished loading; still waiting on: {stuck_txt} "
+            f"(navigating to \"{url}\", waiting until \"domcontentloaded\")") from hang
+    finally:
+        for event, fn in (("request", on_request), ("requestfinished", on_done),
+                          ("requestfailed", on_done)):
+            try:
+                pg.remove_listener(event, fn)
+            except Exception:
+                pass
+
+
+def _stop_and_check_complete(pg: Page, resp) -> bool:
+    """Stop a page stuck before DOMContentLoaded. True when it is a game page
+    whose whole HTML arrived and every <form>/<input> in it was parsed into the
+    page — i.e. what hung was only an extra resource, and the page is usable."""
+    try:
+        pg.evaluate("() => window.stop()")
+        if resp is None:
+            return False
+        html = resp.text()
+        counts = pg.evaluate("""() => document.querySelector('div.serverTime') ? [
+            document.forms.length, document.querySelectorAll('input').length] : null""")
+    except Exception:
+        return False
+    if not counts:
+        return False
+    import re
+    low = html.lower()
+    if "</html>" not in low[-2000:]:
+        return False  # the HTML itself was cut short
+    return (counts[0] == len(re.findall(r"<form\b", low))
+            and counts[1] == len(re.findall(r"<input\b", low)))
+
+
 def _goto_with_retry(pg: Page, url: str):
     attempts = 3
     for attempt in range(attempts):
         try:
-            pg.goto(url, wait_until="domcontentloaded", timeout=30000)
+            _goto_loaded(pg, url)
             return
         except Exception as e:
             err = str(e)

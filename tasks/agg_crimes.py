@@ -367,6 +367,7 @@ class AggCrimeTask(Task):
         pg = None
         reason = "run finished"
         finished = False
+        recycle = False
         try:
             if crime == "armed" and state.snipe_active:
                 reason = "top-job snipe active"
@@ -397,12 +398,18 @@ class AggCrimeTask(Task):
         except Exception as e:
             state.add_log(f"Agg Crimes (side): error — {e}")
             reason = "error"
+            # A side window whose loads hang keeps hanging on every new tab
+            # (each run errored after "Game site is back" while the main tab
+            # was fine). Close it so the next run gets a fresh Chrome.
+            recycle = "Timeout" in str(e) or browser.is_lost_error(e)
             # Don't relaunch straight away into the same error.
             self._cooldown_until = max(self._cooldown_until,
                                        time.monotonic() + self._ERROR_BACKOFF_SECONDS)
         finally:
             if pg is not None:
                 side.close_page(pg)
+            if recycle:
+                side.teardown()
             try:
                 self._merge_back(state, shadow, fails_before)
                 if finished:
