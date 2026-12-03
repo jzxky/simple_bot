@@ -1424,6 +1424,7 @@
           <button class="tab-btn" onclick="showTab('city-casino', this)">Casino</button>
           <button class="tab-btn" onclick="showTab('city-hospital', this); hospClearMsgs()">Hospital</button>
           <button class="tab-btn" onclick="showTab('city-travel', this)">Travel</button>
+          <button class="tab-btn" onclick="showTab('city-airport', this); apOpen()">Airport</button>
         </div>
 
         <div id="city-bionics" class="tab-panel active">
@@ -1717,6 +1718,38 @@
               <button type="button" class="profile-btn primary" id="hosp-sex-btn" onclick="hospSexChange()">Book Sex Change</button>
             </div>
             <div id="hosp-sex-msg" class="profile-sale-msg hosp-msg" title="Click to dismiss" onclick="this.hidden = true" hidden></div>
+          </div>
+        </div>
+
+        <div id="city-airport" class="tab-panel">
+          <div class="settings-group">
+            <h3>Travel</h3>
+            <p class="hosp-desc">Pick how to travel and where to, then start the trip on the bot.</p>
+            <label class="setting-row">
+              <span class="stat-label">Method</span>
+              <select id="ap-method" onchange="apLoadDests()">
+                <option value="airport" selected>Airport</option>
+                <option value="own_vehicle">Own Vehicle</option>
+              </select>
+            </label>
+            <label class="setting-row">
+              <span class="stat-label">Destination</span>
+              <select id="ap-dest" onchange="apDestChanged()">
+                <option value="">— Select destination —</option>
+              </select>
+            </label>
+            <div class="setting-row">
+              <span class="stat-label">Cost / time</span>
+              <span id="ap-dest-meta" class="stat-value">--</span>
+            </div>
+            <label class="inline-toggle setting-row" id="ap-retry-row">Retry every 10 minutes while the airport is unavailable
+              <label class="toggle-label"><input type="checkbox" id="ap-retry"><span class="toggle"></span></label>
+            </label>
+            <div class="hosp-actions">
+              <button type="button" class="btn-secondary" id="ap-cancel-btn" onclick="apCancel()" hidden>Cancel Retry</button>
+              <button type="button" class="profile-btn primary" id="ap-submit-btn" onclick="apSubmit()">Travel</button>
+            </div>
+            <div id="ap-msg" class="profile-sale-msg hosp-msg" hidden></div>
           </div>
         </div>
 
