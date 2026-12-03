@@ -1193,6 +1193,46 @@ def _hack_blacklist_add(name: str):
         cfg.save(c)
 
 
+ARMED_OWN_BUSINESS_BLACKLIST_SECONDS = 24 * 3600
+
+
+def _armed_blacklist() -> dict:
+    """Businesses armed robbery skips for now: {lower-case name: expiry epoch}.
+    Filled when the game says "You cannot rob your own business!". Expired
+    entries are dropped from config.json on read."""
+    c = cfg.load()
+    raw = c.get("aggravated_crimes", {}).get("armed_blacklist", {})
+    if not isinstance(raw, dict):
+        raw = {}
+    now = time.time()
+    live = {}
+    for k, v in raw.items():
+        try:
+            if float(v) > now:
+                live[str(k).lower()] = float(v)
+        except (TypeError, ValueError):
+            continue
+    if len(live) != len(raw):
+        c.setdefault("aggravated_crimes", {})["armed_blacklist"] = live
+        cfg.save(c)
+    return live
+
+
+def _armed_blacklist_add(name: str, seconds: int = ARMED_OWN_BUSINESS_BLACKLIST_SECONDS):
+    c = cfg.load()
+    agg = c.setdefault("aggravated_crimes", {})
+    bl = agg.get("armed_blacklist")
+    if not isinstance(bl, dict):
+        bl = {}
+    bl[name.lower()] = time.time() + seconds
+    agg["armed_blacklist"] = bl
+    cfg.save(c)
+
+
+def _is_own_business_msg(msg: str) -> bool:
+    return "rob your own business" in (msg or "").lower()
+
+
 def _filter_hack_blacklist(names: list, state: GameState) -> list:
     blacklist = _hack_blacklist()
     kept = [n for n in names if n.lower() not in blacklist]
@@ -3219,6 +3259,7 @@ def _armed_robbery_steps(action: Action, state: GameState):
                 return
 
             target = None
+            own_blacklist = _armed_blacklist()
             for option in select.find_all("option"):
                 raw = option.get_text(strip=True)
                 value = option.get("value", "")
@@ -3227,6 +3268,8 @@ def _armed_robbery_steps(action: Action, state: GameState):
                 if "*" not in raw:
                     continue
                 name = raw.rstrip("*").strip()
+                if name.lower() in own_blacklist:
+                    continue
                 is_public = _match_public_business(name, PUBLIC_BUSINESSES) is not None
                 is_drug_house = name == "Drug House"
                 is_private = not is_public
@@ -3279,6 +3322,10 @@ def _armed_robbery_steps(action: Action, state: GameState):
                         state.record_agg_fail()
                     state.add_log(f"Armed robbery failed: {fail_msg}")
                     _log_agg(state, "armed", _agg_fail_result(fail_msg), name, fail_msg)
+                    if _is_own_business_msg(fail_msg):
+                        _armed_blacklist_add(name)
+                        state.add_log(f"Armed robbery: {name} is your own business — "
+                                      f"skipping it for 24 hours.")
                 else:
                     state.add_log("Armed robbery: unexpected result page.")
                 _nav(_u("/loggedin.asp?display=play"), state)
