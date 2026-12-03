@@ -1193,6 +1193,46 @@ def _hack_blacklist_add(name: str):
         cfg.save(c)
 
 
+ARMED_OWN_BUSINESS_BLACKLIST_SECONDS = 24 * 3600
+
+
+def _armed_blacklist() -> dict:
+    """Businesses armed robbery skips for now: {lower-case name: expiry epoch}.
+    Filled when the game says "You cannot rob your own business!". Expired
+    entries are dropped from config.json on read."""
+    c = cfg.load()
+    raw = c.get("aggravated_crimes", {}).get("armed_blacklist", {})
+    if not isinstance(raw, dict):
+        raw = {}
+    now = time.time()
+    live = {}
+    for k, v in raw.items():
+        try:
+            if float(v) > now:
+                live[str(k).lower()] = float(v)
+        except (TypeError, ValueError):
+            continue
+    if len(live) != len(raw):
+        c.setdefault("aggravated_crimes", {})["armed_blacklist"] = live
+        cfg.save(c)
+    return live
+
+
+def _armed_blacklist_add(name: str, seconds: int = ARMED_OWN_BUSINESS_BLACKLIST_SECONDS):
+    c = cfg.load()
+    agg = c.setdefault("aggravated_crimes", {})
+    bl = agg.get("armed_blacklist")
+    if not isinstance(bl, dict):
+        bl = {}
+    bl[name.lower()] = time.time() + seconds
+    agg["armed_blacklist"] = bl
+    cfg.save(c)
+
+
+def _is_own_business_msg(msg: str) -> bool:
+    return "rob your own business" in (msg or "").lower()
+
+
 def _filter_hack_blacklist(names: list, state: GameState) -> list:
     blacklist = _hack_blacklist()
     kept = [n for n in names if n.lower() not in blacklist]
@@ -3219,6 +3259,7 @@ def _armed_robbery_steps(action: Action, state: GameState):
                 return
 
             target = None
+            own_blacklist = _armed_blacklist()
             for option in select.find_all("option"):
                 raw = option.get_text(strip=True)
                 value = option.get("value", "")
@@ -3227,6 +3268,8 @@ def _armed_robbery_steps(action: Action, state: GameState):
                 if "*" not in raw:
                     continue
                 name = raw.rstrip("*").strip()
+                if name.lower() in own_blacklist:
+                    continue
                 is_public = _match_public_business(name, PUBLIC_BUSINESSES) is not None
                 is_drug_house = name == "Drug House"
                 is_private = not is_public
@@ -3279,6 +3322,10 @@ def _armed_robbery_steps(action: Action, state: GameState):
                         state.record_agg_fail()
                     state.add_log(f"Armed robbery failed: {fail_msg}")
                     _log_agg(state, "armed", _agg_fail_result(fail_msg), name, fail_msg)
+                    if _is_own_business_msg(fail_msg):
+                        _armed_blacklist_add(name)
+                        state.add_log(f"Armed robbery: {name} is your own business — "
+                                      f"skipping it for 24 hours.")
                 else:
                     state.add_log("Armed robbery: unexpected result page.")
                 _nav(_u("/loggedin.asp?display=play"), state)
@@ -6413,6 +6460,21 @@ def clear_deferred_travel():
     global _deferred_travel
     _deferred_travel = None
 
+
+# Outcome of the last handle_travel call, for the City > Airport tab:
+# {"ok": bool, "code": str, "message": str}. code "airport_unavailable" means
+# airport.asp redirected to local.asp (the tab's retry option waits on it).
+_last_travel_outcome: "dict | None" = None
+
+
+def last_travel_outcome() -> "dict | None":
+    return _last_travel_outcome
+
+
+def _set_travel_outcome(ok: bool, code: str, message: str):
+    global _last_travel_outcome
+    _last_travel_outcome = {"ok": ok, "code": code, "message": message}
+
 _CASINO_URL = "/localcity/businesses.asp?name=Casino"
 _BEIRUT = "Beirut"
 _CASINO_STOP_TEXT = "don't you think"
@@ -6612,6 +6674,21 @@ def _drug_stock_travel_check(state: GameState) -> bool:
 
 
 def handle_travel(action: Action, state: GameState) -> int:
+    """Travel to action.params["target_city"]; records the outcome for
+    last_travel_outcome(). Steps that don't set an outcome themselves fall
+    back to the last "Travel:" log line."""
+    global _last_travel_outcome
+    _last_travel_outcome = None
+    log_len = len(state.log)
+    result = _handle_travel(action, state)
+    if _last_travel_outcome is None:
+        msg = next((e.split("] ", 1)[-1] for e in reversed(state.log[log_len:])
+                    if "Travel" in e), "")
+        _set_travel_outcome(bool(result), "ok" if result else "failed", msg)
+    return result
+
+
+def _handle_travel(action: Action, state: GameState) -> int:
     global _travel_warrant_cooldown_until, _deferred_travel, _pending_vehicle_travel_target
     target = action.params.get("target_city", "")
     method = action.params.get("method", "airport")
@@ -6721,6 +6798,8 @@ def handle_travel(action: Action, state: GameState) -> int:
             _deferred_travel["urgent"] = True
         state.add_log(f"Travel: travel timer not ready — {'urgent ' if urgent else ''}travel to {target} "
                       f"deferred until it's free.")
+        _set_travel_outcome(False, "deferred",
+                            f"Travel timer not ready — travel to {target} will run when it's free.")
         return 0
 
     # Black market: buy low here to sell high at the target (never blocks the trip).
@@ -6808,7 +6887,11 @@ def handle_travel(action: Action, state: GameState) -> int:
     if not _check_session(state):
         return 0
     if "local.asp" in browser.current_url():
-        state.add_log("Travel: airport not available (redirected to local).")
+        reason = _page_fail_text(state.page_html)
+        msg = (f"Travel: airport not available — {reason}" if reason
+               else "Travel: airport not available (redirected to local, no fail message).")
+        state.add_log(msg)
+        _set_travel_outcome(False, "airport_unavailable", msg.split(": ", 1)[1])
         return 0
 
     soup = BeautifulSoup(state.page_html, "html.parser")
@@ -6823,8 +6906,10 @@ def handle_travel(action: Action, state: GameState) -> int:
             state.add_log(f"Travel: already booked on the next flight to {where} — "
                           f"not booking {target}.")
             return 0
-        state.add_log(f"Travel: flight to {where or target} already booked"
-                      f"{' (ticket #' + booked['ticket'] + ')' if booked['ticket'] else ''}.")
+        msg = (f"Flight to {where or target} already booked"
+               f"{' (ticket #' + booked['ticket'] + ')' if booked['ticket'] else ''}.")
+        state.add_log(f"Travel: {msg[0].lower()}{msg[1:]}")
+        _set_travel_outcome(True, "already_booked", msg)
         return 1
 
     dest_select = soup.find("select", attrs={"name": "destination"})
@@ -6865,7 +6950,14 @@ def handle_travel(action: Action, state: GameState) -> int:
 
     _set_flight_timer(BeautifulSoup(html, "html.parser"), state)
     state.add_log(f"Travel: flight to {target} booked ({minutes} min travel time).")
+    _set_travel_outcome(True, "booked", f"Flight to {target} booked ({minutes} min travel time).")
     return 1
+
+
+def _page_fail_text(html: str) -> str:
+    """Text of the page's #fail message(s), or ""."""
+    soup = BeautifulSoup(html or "", "html.parser")
+    return " ".join(d.get_text(" ", strip=True) for d in soup.find_all("div", id="fail")).strip()
 
 
 def _set_flight_timer(soup, state: GameState):
