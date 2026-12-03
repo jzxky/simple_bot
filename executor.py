@@ -6090,10 +6090,13 @@ def handle_check_comms(action: Action, state: GameState):
                             body_text = latest_msg.get("body", "")
                             first_line = body_text.split("\n", 1)[0].strip() if body_text else ""
                             state.add_log(f"Middling parser: new msg from {m_sender} — first line: {first_line!r}")
-                            from tasks.middling import looks_like_bot_reply
+                            from tasks.middling import looks_like_bot_reply, is_blacklisted
                             parsed = parse_middle_command(body_text)
                             if parsed and looks_like_bot_reply(body_text):
                                 state.add_log("Middling parser: ignored — looks like a bot reply, not a command")
+                                parsed = None
+                            elif parsed and is_blacklisted(m_sender, c_snap):
+                                state.add_log(f"Middling parser: ignored — {m_sender} is on the middling blacklist")
                                 parsed = None
                             elif parsed:
                                 from tasks.middling import describe_command, notify_sender, may_send_rejection, reply_label

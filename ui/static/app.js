@@ -1409,6 +1409,7 @@ function midPickName(field, name) {
   midHideAc(field);
   _midValidate(field);
   if (field === "runner") document.getElementById("middle_buyer").focus();
+  if (field === "blacklist") midBlacklistAdd();
 }
 
 function midNameKey(e, field) {
@@ -1418,12 +1419,50 @@ function midNameKey(e, field) {
   else if (items.length && e.key === "ArrowUp") { _midAcIdx[field] = (_midAcIdx[field] - 1 + items.length) % items.length; _renderMidAc(field); e.preventDefault(); }
   else if (items.length && (e.key === "Enter" || e.key === "Tab") && _midAcIdx[field] >= 0) { midPickName(field, items[_midAcIdx[field]].dataset.name); e.preventDefault(); }
   else if (e.key === "Escape") { midHideAc(field); }
+  else if (field === "blacklist" && e.key === "Enter") { midBlacklistAdd(); e.preventDefault(); }
 }
 
 function midHideAc(field) {
   const ac = document.getElementById(`middle_${field}_ac`);
   if (ac) ac.hidden = true;
   _midAcIdx[field] = -1;
+}
+
+// Middling blacklist: !middle commands from these players are ignored.
+function _renderMidBlacklist(names) {
+  const ul = document.getElementById("middle_blacklist_list");
+  if (!ul) return;
+  ul.innerHTML = names.map(n =>
+    `<li data-name="${escHtml(n)}">${escHtml(n)} <button type="button" class="btn btn-sm" onclick="midBlacklistRemove(this)">Remove</button></li>`
+  ).join("");
+  const empty = document.getElementById("middle_blacklist_empty");
+  if (empty) empty.hidden = names.length > 0;
+}
+
+function midBlacklistAdd(btn) {
+  const el = document.getElementById("middle_blacklist");
+  const name = el.value.trim();
+  if (!name) return _setSellHint("middle-blacklist-result", "Enter a player to blacklist.", "bad");
+  if (_sellPlayers.length && !_midMatch("blacklist"))
+    return _setSellHint("middle-blacklist-result", `Not a living player in the player database: ${name} — pick from the suggestions.`, "bad");
+  _drugPost("/drugs/middle-blacklist", {action: "add", name}, btn).then(d => {
+    _drugResult("middle-blacklist-result", d);
+    if (d.ok) {
+      _renderMidBlacklist(d.blacklist || []);
+      el.value = "";
+      el.classList.remove("input-good", "input-bad");
+    }
+  });
+}
+
+function midBlacklistRemove(btn) {
+  const li = btn.closest("li");
+  const name = li ? li.dataset.name : "";
+  if (!name) return;
+  _drugPost("/drugs/middle-blacklist", {action: "remove", name}, btn).then(d => {
+    _drugResult("middle-blacklist-result", d);
+    if (d.ok) _renderMidBlacklist(d.blacklist || []);
+  });
 }
 
 function drugsRunMiddle(btn) {
