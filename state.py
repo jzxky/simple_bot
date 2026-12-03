@@ -38,8 +38,6 @@ def is_gangster(occupation: str, rank: str = "") -> bool:
 # Log lines that belong to drug dealing: everything run in the drug window, the !middle
 # flow, drug trade offers/buys/sales, the drug house, smuggling bribes and manufacturing.
 _DRUG_LOG_RE = re.compile(r"^(\[Drug window\] |Middling|Drug |Blind eye|Smuggl)")
-# ...minus the !middle parser's note on every incoming message.
-_DRUG_LOG_NOISE_RE = re.compile(r"^Middling parser: (new msg|no !middle)")
 
 @dataclass
 class GameState:
@@ -180,7 +178,7 @@ class GameState:
         self.log.append(entry)
         if len(self.log) > 200:
             self.log = self.log[-200:]
-        if _DRUG_LOG_RE.match(message) and not _DRUG_LOG_NOISE_RE.match(message):
+        if _DRUG_LOG_RE.match(message):
             self.drug_log.append(entry)
             if len(self.drug_log) > 200:
                 self.drug_log = self.drug_log[-200:]
