@@ -3084,6 +3084,9 @@ function pollStatus() {
       if (logSel && logSel.options.length && logSel.options[0].value === _logCurrentFile) {
         _logLiveMode = true;
       }
+      // Activity Log database / Bot History tables refresh in place when
+      // the action log changes (actions.js decides when it's safe to).
+      if (window.ahOnActionsRev) window.ahOnActionsRev(d.actions_rev);
       const drugLogBox = document.getElementById("drug-log-box");
       if (drugLogBox && d.drug_log) {
         drugLogBox.innerHTML = [...d.drug_log].reverse()

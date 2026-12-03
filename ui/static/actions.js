@@ -50,7 +50,7 @@
     if (!ah) return;
     document.querySelectorAll('#action-history [data-ah-group="actions"]').forEach(p =>
       p.classList.toggle("ah-panel-hidden", p.dataset.ahPanel !== (name === "db" ? "table" : "summary")));
-    init().then(() => { if (name === "history") loadSummary(); });
+    init().then(() => { if (name === "history") loadSummary(); refreshIfStale(); });
   }
 
   // ── Characters ────────────────────────────────────────────────────────────
@@ -177,6 +177,7 @@
   // One key/value row. opts: rate [success, fail], money (value is $),
   // cls, sub (child rows [{label, value, rate}] shown when tapped).
   let _grp = 0;
+  const groupOpen = new Set();  // labels of expanded rows, kept across re-renders
   function chRow(label, value, opts) {
     opts = opts || {};
     const rate = opts.rate ? rateCell(opts.rate[0], opts.rate[1]) : '<td class="ah-rate"></td>';
@@ -185,10 +186,11 @@
       return `<tr${opts.cls ? ` class="${opts.cls}"` : ""}><td class="ch-key">${esc(label)}</td>${val}${rate}</tr>`;
     }
     const g = "g" + (++_grp);
-    let html = `<tr class="ah-exp${opts.cls ? " " + opts.cls : ""}" data-group="${g}" onclick="ahToggleSummaryGroup(this)">
+    const open = groupOpen.has(label);
+    let html = `<tr class="ah-exp${opts.cls ? " " + opts.cls : ""}${open ? " open" : ""}" data-group="${g}" data-label="${esc(label)}" onclick="ahToggleSummaryGroup(this)">
       <td class="ch-key"><span class="ah-caret">▸</span> ${esc(label)}</td>${val}${rate}</tr>`;
     for (const x of opts.sub) {
-      html += `<tr class="ah-sub" data-parent="${g}" style="display:none"><td class="ch-key">${esc(x.label)}</td>
+      html += `<tr class="ah-sub" data-parent="${g}"${open ? "" : ' style="display:none"'}><td class="ch-key">${esc(x.label)}</td>
         <td class="ch-val">${x.units ? n(x.value) + " used" : n(x.value)}</td>
         ${x.rate ? rateCell(x.rate[0], x.rate[1]) : '<td class="ah-rate"></td>'}</tr>`;
     }
@@ -392,6 +394,7 @@
   function toggleSummaryGroup(tr) {
     const open = !tr.classList.contains("open");
     tr.classList.toggle("open", open);
+    if (open) groupOpen.add(tr.dataset.label); else groupOpen.delete(tr.dataset.label);
     tr.closest("table").querySelectorAll(`tr.ah-sub[data-parent="${tr.dataset.group}"]`)
       .forEach(r => r.style.display = open ? "" : "none");
   }
@@ -490,6 +493,50 @@
     }
   }
 
+  // ── Live refresh ──────────────────────────────────────────────────────────
+  // app.js passes /status's actions_rev here on every poll (every ~3 s). When it
+  // moves, the visible table / summary is re-fetched in place: filters, sort,
+  // page, search, open panels and expanded rows are kept, and nothing flashes.
+  // While hidden (other tab, background browser tab) or while the person is
+  // mid-interaction, the refresh waits and runs once they're done.
+  let seenRev = null;   // revision the tables were last loaded at
+  let latestRev = null; // newest revision /status reported
+  let refreshing = false;
+  function visible(el) { return !!el && el.offsetParent !== null; }
+  function busy() {
+    const root = document.getElementById("action-history");
+    if (!root) return true;
+    if (document.getElementById("ah-import-overlay")?.classList.contains("active")) return true;
+    // Expanded phone cards would collapse on re-render.
+    if (root.querySelector("#ah-dt tr.dt-open")) return true;
+    return false;
+  }
+  async function refreshIfStale() {
+    if (!loaded || refreshing || latestRev === null || latestRev === seenRev) return;
+    if (document.hidden || busy()) return;
+    const tableShown = visible(document.getElementById("ah-dt"));
+    const summaryShown = visible(document.getElementById("ah-summary"));
+    if (!tableShown && !summaryShown) return;
+    refreshing = true;
+    const rev = latestRev;
+    try {
+      // Rebuilding the picker's options would close it if it's open.
+      if (document.activeElement !== document.getElementById("ah-char")) await loadCharacterList();
+      const jobs = [];
+      if (tableShown && ahTable) jobs.push(ahTable.reload({quiet: true}));
+      if (summaryShown) jobs.push(loadSummary());
+      await Promise.all(jobs);
+      seenRev = rev;
+    } catch (e) { /* offline for a moment: retry on the next poll */ }
+    finally { refreshing = false; }
+  }
+  function onActionsRev(rev) {
+    if (rev == null) return;
+    latestRev = rev;
+    refreshIfStale();
+  }
+  document.addEventListener("visibilitychange", refreshIfStale);
+
   // The picker sticks just under the main menu, which is itself sticky.
   function setStickyTop() {
     const bar = document.getElementById("main-tab-bar");
@@ -501,6 +548,7 @@
   async function init() {
     if (loaded || !document.getElementById("action-history")) return;
     loaded = true;
+    seenRev = latestRev;
     setStickyTop();
     window.addEventListener("resize", setStickyTop);
     await loadCharacterList();
@@ -517,6 +565,7 @@
   window.ahToggleAllLogs = toggleAllLogs;
   window.ahRunImport = runImport;
   window.ahInit = init;
+  window.ahOnActionsRev = onActionsRev;
   // Load the database the first time its tab is shown.
   document.addEventListener("keydown", e => {
     if (e.key === "Escape" && document.getElementById("ah-import-overlay")?.classList.contains("active")) closeImport();

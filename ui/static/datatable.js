@@ -383,17 +383,18 @@
     if (this._isFilterPanel() && this.openFacet) this._refreshFacetCounts();
   };
 
-  DataTable.prototype.reload = function() {
-    if (!this.opts.server) { this.render(); return; }
-    var self = this, seq = ++this.loadSeq;
-    this.el.classList.add('dt-loading');
+  // opts.quiet: background refresh (no dimming while it loads).
+  DataTable.prototype.reload = function(opts) {
+    if (!this.opts.server) { this.render(); return Promise.resolve(); }
+    var self = this, seq = ++this.loadSeq, quiet = opts && opts.quiet;
+    if (!quiet) this.el.classList.add('dt-loading');
     return this.opts.server.load(this.queryString(true)).then(function(d) {
       if (seq !== self.loadSeq) return;
       self.el.classList.remove('dt-loading');
       self.rows = d.rows || [];
       self.total = d.total || 0;
       self.pages = d.pages || 1;
-      if (self.state.page > self.pages && self.pages > 0) { self.state.page = self.pages; return self.reload(); }
+      if (self.state.page > self.pages && self.pages > 0) { self.state.page = self.pages; return self.reload(opts); }
       self.render();
     });
   };

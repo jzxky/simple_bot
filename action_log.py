@@ -24,6 +24,20 @@ DB_PATH = os.path.join(paths.data_dir(), "actions.db")
 
 _lock = threading.Lock()
 _initialized = False
+# Bumped on every write so the UI can tell (via /status) when its tables are
+# stale without re-querying them. In-memory only: a restart starting back at 0
+# just looks like a change and costs one refresh.
+_rev = 0
+
+
+def revision() -> int:
+    """Changes whenever actions are added or updated."""
+    return _rev
+
+
+def _bump():
+    global _rev
+    _rev += 1
 
 RESULTS = ("success", "fail", "skip", "error")
 
@@ -203,6 +217,7 @@ def record(state, category: str, kind: str, result: str, target: str = "",
                     (character, ts, ts, getattr(state, "home_city", "") or "",
                      getattr(state, "occupation", "") or "", getattr(state, "rank", "") or ""),
                 )
+            _bump()
     except Exception as e:
         print(f"[action_log] record failed: {e}")
 
@@ -220,6 +235,8 @@ def record_payback(state, target: str, amount: int):
                 agg = c.execute(_AGG_FOR_PAYBACK, (character, _now(), target, target)).fetchone()
                 if agg:
                     c.execute("UPDATE actions SET paid_back=? WHERE id=?", (int(amount), agg["id"]))
+            if agg:
+                _bump()
     except Exception as e:
         print(f"[action_log] record_payback failed: {e}")
 
@@ -233,6 +250,7 @@ def set_character_status(name: str, status: str):
             _ensure()
             with _conn() as c:
                 c.execute("UPDATE characters SET status=? WHERE name=?", (status, name))
+            _bump()
     except Exception as e:
         print(f"[action_log] set_character_status failed: {e}")
 
@@ -299,6 +317,7 @@ def replace_imported(character: str, filename: str, rows: list) -> int:
                     " last_seen=MAX(characters.last_seen, excluded.last_seen)",
                     (character, first, last),
                 )
+        _bump()
     return len(rows)
 
 
