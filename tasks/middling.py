@@ -149,6 +149,17 @@ def looks_like_bot_reply(text: str) -> bool:
     return bool(_BOT_REPLY_RE.search(first_line))
 
 
+def is_blacklisted(sender: str, cfg_snapshot: "dict | None" = None) -> bool:
+    """True when the sender is on the middling blacklist (their !middle commands are
+    ignored, with no reply). Names compare case-insensitively."""
+    if cfg_snapshot is None:
+        import config as cfg
+        cfg_snapshot = cfg.load()
+    name = (sender or "").strip().lower()
+    bl = cfg_snapshot.get("middling", {}).get("blacklist", []) or []
+    return bool(name) and any(str(n).strip().lower() == name for n in bl)
+
+
 # Conversations the bot last sent a rejection to, and when: at most one rejection per
 # conversation per window, so two bots can never ping-pong error replies.
 _REJECT_WINDOW_SECS = 600

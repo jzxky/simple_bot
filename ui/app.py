@@ -1649,6 +1649,34 @@ def drugs_middle():
     return jsonify({"ok": True, "message": f"Queued {cmd} — progress shows in the Drug Log below."})
 
 
+@app.route("/drugs/middle-blacklist", methods=["POST"])
+def drugs_middle_blacklist():
+    """Add a living player to, or remove a name from, the middling blacklist: their
+    in-game !middle commands are ignored."""
+    data = request.get_json(silent=True) or {}
+    action = data.get("action")
+    raw = str(data.get("name") or "").strip()
+    c = cfg.load()
+    mid = c.setdefault("middling", {})
+    bl = list(mid.get("blacklist", []) or [])
+    if action == "add":
+        name = _living_player(raw)
+        if not name:
+            return jsonify({"ok": False, "message": f"Not a living player in the player database: {raw or '(blank)'} — pick from the suggestions."}), 400
+        if any(n.lower() == name.lower() for n in bl):
+            return jsonify({"ok": True, "message": f"{name} is already on the blacklist.", "blacklist": bl})
+        bl.append(name)
+        msg = f"Added {name} — their !middle commands will be ignored."
+    elif action == "remove":
+        bl = [n for n in bl if n.lower() != raw.lower()]
+        msg = f"Removed {raw}."
+    else:
+        return jsonify({"ok": False, "message": "Unknown action."}), 400
+    mid["blacklist"] = bl
+    cfg.save(c)
+    return jsonify({"ok": True, "message": msg, "blacklist": bl})
+
+
 @app.route("/drugs/blind-eye", methods=["POST"])
 def drugs_blind_eye():
     data = request.get_json(silent=True) or {}

@@ -1272,6 +1272,26 @@
               <button class="btn btn-sm" onclick="drugsRunMiddle(this)">Run</button>
               <div id="middle-result" class="sell-hint"></div>
 
+              <h4 style="margin-top:12px">Blacklist</h4>
+              <p class="placeholder">In-game <code>!middle</code> commands from these players are ignored (no reply is sent).</p>
+              <div class="setting-row">
+                <label for="middle_blacklist">Add player</label>
+                <div class="sell-field mid-name">
+                  <input type="text" id="middle_blacklist" placeholder="Living player" autocomplete="off"
+                    oninput="midNameInput('blacklist')" onkeydown="midNameKey(event, 'blacklist')" onblur="setTimeout(() => midHideAc('blacklist'), 120)">
+                  <div id="middle_blacklist_ac" class="sell-ac" hidden></div>
+                </div>
+                <button type="button" class="btn btn-sm" onclick="midBlacklistAdd(this)">Add</button>
+              </div>
+              {% set _mid_bl = mid_cfg.get('blacklist', []) %}
+              <ul id="middle_blacklist_list" style="margin:4px 0;padding-left:18px">
+                {% for n in _mid_bl %}
+                <li data-name="{{ n }}">{{ n }} <button type="button" class="btn btn-sm" onclick="midBlacklistRemove(this)">Remove</button></li>
+                {% endfor %}
+              </ul>
+              <p class="placeholder" id="middle_blacklist_empty" {% if _mid_bl %}hidden{% endif %}>No one is blacklisted.</p>
+              <div id="middle-blacklist-result" class="sell-hint"></div>
+
               <h4 style="margin-top:12px">Settings</h4>
               <div class="setting-row">
                 <label for="middling_max_on_hand">Max drugs on hand</label>
