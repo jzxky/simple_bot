@@ -226,6 +226,10 @@ def dispatch_journal_action(entry: dict, state: GameState):
         if cfg.load().get("notifications", {}).get("mhs_protected", False):
             attacker = entry.get("text", "")
             state.push_notification("mhs_protected", f"MHS blocked: {attacker}")
+    if entry.get("title") == "Protection Dropped":
+        if cfg.load().get("notifications", {}).get("protection_dropped", True):
+            state.push_notification("protection_dropped",
+                                    "Protection dropped: you are now vulnerable (reached the top 75% of the game's strength).")
     if entry.get("title") == "REPAIRS":
         if "completed the repairs on your vehicle" in entry.get("text", "").lower():
             if _repair_complete_queue is not None:

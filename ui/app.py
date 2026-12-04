@@ -44,6 +44,7 @@ NOTIFICATION_EVENTS = [
     ("jailed",              "Went to jail"),
     ("targets_exhausted",   "Crime targets exhausted"),
     ("mhs_protected",       "MHS Protection Attempt"),
+    ("protection_dropped",  "Protection dropped (now vulnerable)"),
     ("warrants_outstanding", "Outstanding warrants (travel blocked)"),
     ("drug_stock_travel_block", "Carrying drug house stock (travel blocked)"),
     ("agg_not_available",   "Agg crime not available"),
@@ -59,7 +60,7 @@ NOTIFICATION_STORES = [("Bionics", "bionics"), ("Weapons", "weapon_store"), ("Dr
 NOTIFICATION_STORE_KINDS = [("In stock", "in_stock"), ("Bought", "purchased"), ("Restock", "restock")]
 NOTIFICATION_GROUPS = [
     ("Career",         ["promotion_success", "auto_promo", "promo_forum_post"]),
-    ("Account & jail", ["session_expired", "jailed", "warrants_outstanding", "mhs_protected"]),
+    ("Account & jail", ["session_expired", "jailed", "warrants_outstanding", "mhs_protected", "protection_dropped"]),
     ("Crimes & earns", ["targets_exhausted", "agg_not_available", "agg_missing_item", "dog_trains_unavailable", "no_available_earns", "earn_crime_blocked"]),
 ]
 

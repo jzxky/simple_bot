@@ -343,6 +343,7 @@ DEFAULT_CONFIG = {
         "jailed":              False,
         "targets_exhausted":   False,
         "mhs_protected":       True,
+        "protection_dropped":  True,
         "warrants_outstanding": True,
         "agg_not_available":   True,
         "agg_missing_item":    True,
