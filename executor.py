@@ -2790,9 +2790,8 @@ def handle_fire_duties(action: Action, state: GameState):
     _record_page_result(state, "fire_duty", last["value"], f"Fire duties: {last['value']}")
 
 
-# The business management page. The form posts to a relative "manage.asp", so
-# it lives beside business.asp; the site root is tried too in case it doesn't.
-_BUSINESS_COLLECT_URLS = ("/business/manage.asp?display=collect", "/manage.asp?display=collect")
+# The business management page that holds the Collect Profit form.
+_BUSINESS_COLLECT_URLS = ("/business/manage.asp?display=manage",)
 
 
 def _parse_collect_form(html: str) -> "list[dict]":
