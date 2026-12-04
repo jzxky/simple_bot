@@ -71,6 +71,7 @@ CATEGORY_LABELS = {
     "drug_sell": "Drugs sold",
     "bm_buy": "Black market bought",
     "bm_sell": "Black market sold",
+    "business_collect": "Business collection",
 }
 
 _SCHEMA = """
