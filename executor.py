@@ -2790,6 +2790,85 @@ def handle_fire_duties(action: Action, state: GameState):
     _record_page_result(state, "fire_duty", last["value"], f"Fire duties: {last['value']}")
 
 
+# The business management page. The form posts to a relative "manage.asp", so
+# it lives beside business.asp; the site root is tried too in case it doesn't.
+_BUSINESS_COLLECT_URLS = ("/business/manage.asp?display=collect", "/manage.asp?display=collect")
+
+
+def _parse_collect_form(html: str) -> "list[dict]":
+    """Rows of the Collect Profit form: business name, the id its checkbox
+    posts, and the amount in its "Amount to collect" box. Empty when the page
+    has no such form."""
+    soup = BeautifulSoup(html, "html.parser")
+    hidden = soup.find("input", attrs={"type": "hidden", "name": "display", "value": "collect"})
+    form = hidden.find_parent("form") if hidden else None
+    if form is None:
+        return []
+    rows = []
+    for box in form.find_all("input", attrs={"type": "checkbox", "name": "collect"}):
+        bid = (box.get("value") or "").strip()
+        tr = box.find_parent("tr")
+        if not bid or tr is None:
+            continue
+        amt_input = form.find("input", attrs={"name": f"iamount{bid}"})
+        raw = (amt_input.get("value") if amt_input else "") or ""
+        try:
+            amount = int(raw.replace(",", "").replace("$", "").strip() or 0)
+        except ValueError:
+            amount = 0
+        cells = tr.find_all("td")
+        name = cells[0].get_text(" ", strip=True) if cells else f"Business {bid}"
+        rows.append({"id": bid, "name": name, "amount": amount})
+    return rows
+
+
+def handle_collect_business_profit(action: Action, state: GameState):
+    """Collect profit from every business whose "Amount to collect" is above 0.
+    Loads the page first (the game rejects blind POSTs), ticks those rows and
+    presses Collect Profit. Rows at 0 or below are left unticked, since a
+    negative amount would deposit money into the business."""
+    page = browser.page()
+    rows = None
+    for path in _BUSINESS_COLLECT_URLS:
+        _nav(_u(path), state)
+        if not _check_session(state):
+            return
+        html = page.content()
+        if BeautifulSoup(html, "html.parser").find(
+                "input", attrs={"type": "hidden", "name": "display", "value": "collect"}):
+            rows = _parse_collect_form(html)
+            break
+    if rows is None:
+        state.add_log("Business collection: couldn't find the Collect Profit page.")
+        return
+
+    due = [r for r in rows if r["amount"] > 0]
+    if not due:
+        _dbg(state, f"Business collection: nothing to collect ({len(rows)} business(es)).")
+        return
+
+    for r in due:
+        browser.check_radio(page, f"input[type='checkbox'][name='collect'][value='{r['id']}']")
+    form = page.locator("form:has(input[type='hidden'][name='display'][value='collect'])").first
+    with page.expect_navigation(wait_until="domcontentloaded", timeout=15000):
+        form.locator("input[type='submit'][name='B1']").first.click()
+    _refresh_state(state)
+
+    names = ", ".join(r["name"] for r in due)
+    total = sum(r["amount"] for r in due)
+    ok, msg = _game_result_message(page.content())
+    if ok is False:
+        state.add_log(f"Business collection failed ({names}) — {msg}")
+        action_log.record(state, "business_collect", "collect", "fail",
+                          target=names, message=msg)
+        return
+    state.add_log(f"Business collection: collected ${total:,} from {names}"
+                  + (f" — {msg}" if ok and msg else "."))
+    action_log.record(state, "business_collect", "collect", "success",
+                      target=names, amount=total, message=msg if ok else "",
+                      businesses={r["name"]: r["amount"] for r in due})
+
+
 def _record_page_result(state: GameState, category: str, kind: str, label: str,
                         target: str = "", **detail) -> bool:
     """Read the game's #success / #fail box after a submit, write it to the text
@@ -9298,6 +9377,7 @@ HANDLERS = {
     "do_community_service": handle_community_service,
     "do_dog_trains": handle_do_dog_trains,
     "do_fire_duties": handle_fire_duties,
+    "collect_business_profit": handle_collect_business_profit,
     "do_career_training": handle_career_training,
     "do_university":      handle_university,
     "do_training_centre": handle_training_centre,
