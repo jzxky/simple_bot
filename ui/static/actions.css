@@ -23,7 +23,13 @@
 #ah-summary .ch-table td.ah-rate.poor { color: var(--bad); }
 #ah-summary tr.ah-total td { font-weight: 600; color: var(--text); }
 #ah-summary tr.ah-sub td { font-size: .78rem; color: var(--muted); }
-#ah-summary tr.ah-sub td.ch-key { padding-left: 22px; }
+#ah-summary tr.ah-sub td.ch-key { padding-left: 28px; }
+#ah-summary tr.ah-sub td { background: var(--surface); }
+#ah-summary tr.ah-sub.ah-subtotal td { font-style: italic; }
+#ah-summary tr.ah-exp { cursor: pointer; user-select: none; }
+#ah-summary tr.ah-exp:hover td { background: rgba(200,168,75,.06); }
+#ah-summary tr.ah-exp .ah-caret { display: inline-block; width: 14px; color: var(--accent); transition: transform .15s; }
+#ah-summary tr.ah-exp.open .ah-caret { transform: rotate(90deg); }
 #action-history .ah-sec-note { padding: 4px 10px; font-size: .72rem; color: var(--muted); border-top: 1px solid var(--border); }
 #action-history .ah-empty { color: var(--muted); padding: 20px; text-align: center; font-size: 0.85rem; }
 

@@ -175,11 +175,34 @@
   // A row: {label, value, money, rate: [success, fail], cls}. zero = hideable.
   function row(label, value, opts) { return Object.assign({label, value}, opts || {}); }
   function rowZero(r) { return !Number(r.value || 0) && !(r.rate && r.rate[1]); }
-  function rowHtml(r, withRate) {
+  // A row with r.sub expands (tap) to show its breakdown; which rows are open
+  // is kept across live refreshes.
+  const groupOpen = new Set();
+  let _grp = 0;
+  function rowHtml(r, withRate, hz) {
     const val = r.money ? esc(money(r.value) || "$0") : n(r.value);
     const rate = withRate ? (r.rate ? rateCell(r.rate[0], r.rate[1]) : '<td class="ah-rate"></td>') : "";
-    return `<tr${r.cls ? ` class="${r.cls}"` : ""}><td class="ch-key">${esc(r.label)}</td>` +
-      `<td class="ch-val${r.money ? " ch-money" : ""}">${val}</td>${rate}</tr>`;
+    const sub = r.sub ? (hz ? r.sub.filter(x => !rowZero(x)) : r.sub) : [];
+    if (!sub.length) {
+      return `<tr${r.cls ? ` class="${r.cls}"` : ""}><td class="ch-key">${esc(r.label)}</td>` +
+        `<td class="ch-val${r.money ? " ch-money" : ""}">${val}</td>${rate}</tr>`;
+    }
+    const g = "g" + (++_grp), open = groupOpen.has(r.label);
+    let html = `<tr class="ah-exp${r.cls ? " " + r.cls : ""}${open ? " open" : ""}" data-group="${g}" data-label="${esc(r.label)}" onclick="ahToggleSummaryGroup(this)">` +
+      `<td class="ch-key"><span class="ah-caret">▸</span>${esc(r.label)}</td><td class="ch-val">${val}</td>${rate}</tr>`;
+    for (const x of sub) {
+      html += `<tr class="ah-sub${x.cls ? " " + x.cls : ""}" data-parent="${g}"${open ? "" : ' style="display:none"'}>` +
+        `<td class="ch-key">${esc(x.label)}</td><td class="ch-val${x.money ? " ch-money" : ""}">${x.money ? esc(money(x.value) || "$0") : n(x.value)}</td>` +
+        `${withRate ? (x.rate ? rateCell(x.rate[0], x.rate[1]) : '<td class="ah-rate"></td>') : ""}</tr>`;
+    }
+    return html;
+  }
+  function toggleSummaryGroup(tr) {
+    const open = !tr.classList.contains("open");
+    tr.classList.toggle("open", open);
+    if (open) groupOpen.add(tr.dataset.label); else groupOpen.delete(tr.dataset.label);
+    tr.closest("table").querySelectorAll(`tr.ah-sub[data-parent="${tr.dataset.group}"]`)
+      .forEach(x => x.style.display = open ? "" : "none");
   }
 
   // Per-card "hide zero values" and the page-wide "Hide empty" toggle, both
@@ -205,12 +228,12 @@
     if (allZero && hideEmpty()) return "";
     const hz = hideZeros(title);
     const shown = hz ? rows.filter(r => !rowZero(r) && !(allZero && r.keep)) : rows;
-    const withRate = shown.some(r => r.rate && (r.rate[0] || r.rate[1]));
+    const withRate = shown.some(r => [r].concat(r.sub || []).some(x => x.rate && (x.rate[0] || x.rate[1])));
     const toggle = `<label class="toggle-label ch-hz-toggle" title="Hide zero values">
       <input type="checkbox" ${hz ? "checked" : ""} data-title="${esc(title)}" onchange="ahToggleHideZeros(this.dataset.title)">
       <span class="toggle"></span></label>`;
     const body = shown.length
-      ? `<table class="ch-table">${shown.map(r => rowHtml(r, withRate)).join("")}</table>`
+      ? `<table class="ch-table">${shown.map(r => rowHtml(r, withRate, hz)).join("")}</table>`
       : `<p class="ch-empty-note">All values zero</p>`;
     return `<div class="ch-grid-item"><div class="ch-section${shown.length ? "" : " ch-section-empty"}">
       <div class="ch-section-head"><span class="ch-section-title">${esc(title)}</span>${toggle}</div>
@@ -240,6 +263,7 @@
     const byKind = summary.by_kind || [];
     const caseTypes = (summary.case_types || []).map(t => Object.assign({}, t, {success: t.n}));
     const box = document.getElementById("ah-summary");
+    _grp = 0;
     const he = document.getElementById("ah-hide-empty");
     if (he) he.checked = hideEmpty();
     const byCat = {};
@@ -255,42 +279,41 @@
     const gym = cat("gym").filter(k => k.kind !== "membership");
     const cs = cat("community_service"), dogs = cat("dog_train");
 
-    // ── Character Information: headline counts, broken down in the cards below ──
+    // ── Character Information: headline counts; tap a ▸ row for its breakdown ──
     const jailed = kindOf("jail", "jailed"), jb = kindOf("jail", "jailbreak");
     const made = sumOf(aggs, "amount") + sumOf(cw, "amount") + sumOf(earns, "amount");
+    const split = summary.cs_split || {};
+    const GYM = Object.fromEntries(GYM_ROWS);
+    const DOG = {walkdog: "Walk the Dog", throwstick: "Throw a Stick", givebone: "Give a Bone"};
+    const cons = cat("consume"), sent = cat("launder");
+    const mem = kindOf("gym", "membership");
     html += card("Character Information", [
-      row("Community Services", sumOf(cs, "success")),
-      row("Gym Trains", sumOf(gym, "success")),
-      row("Dog Trains", sumOf(dogs, "success")),
+      row("Community Services", sumOf(cs, "success"), {sub: kindRows(cs).concat([
+        row("In Home City", split.home || 0, {cls: "ah-subtotal"}),
+        row("In Other Cities", split.away || 0, {cls: "ah-subtotal"}),
+        row("Served as a Sentence", split.sentence || 0, {cls: "ah-subtotal"}),
+      ])}),
+      row("Gym Trains", sumOf(gym, "success"), {sub: kindRows(gym, k => GYM[k] || titleCase(k))
+        .concat([row("Memberships Bought", ok(mem), {cls: "ah-subtotal"})])}),
+      row("Dog Trains", sumOf(dogs, "success"), {sub: kindRows(dogs, k => DOG[k] || k || "–")}),
+      row("Consumables Used", sumOf(cons, "units"), {sub: cons.slice().sort((a, b) => b.units - a.units)
+        .map(k => row(k.kind || "–", k.units))}),
+      row("Gangster Launders", sumOf(sent, "success"), {rate: [sumOf(sent, "success"), sumOf(sent, "fail")],
+        sub: kindRows(sent).concat([row("Total Sent", sumOf(sent, "amount"), {money: true, cls: "ah-subtotal"})])}),
       row("Case Work", sumOf(cw, "success"), {rate: [sumOf(cw, "success"), sumOf(cw, "fail")]}),
-      row("Aggravated Crimes", sumOf(aggs, "success"), {rate: [sumOf(aggs, "success"), sumOf(aggs, "fail")]}),
+      row("Aggravated Crimes", sumOf(aggs, "success") + ok(jb),
+          {rate: [sumOf(aggs, "success") + ok(jb), sumOf(aggs, "fail") + (jb ? jb.fail || 0 : 0)]}),
       row("Manual Earns", sumOf(earns, "success"), {rate: [sumOf(earns, "success"), sumOf(earns, "fail")]}),
-      row("Consumables Used", sumOf(cat("consume"), "units")),
       row("Times Jailed", jailed ? jailed.n : 0),
-      row("Jailbreaks", ok(jb), {rate: jb ? [jb.success, jb.fail] : null}),
       row("Money Made", made, {money: true, cls: "ah-total"}),
     ]);
 
-    // ── Crimes Committed ──
+    // ── Crimes Committed (jailbreaks count with the aggravated crimes) ──
     html += card("Crimes Committed", fixedRows(aggs, CRIME_ROWS, k => k.kind, k => k.kind || "Other").concat([
-      totalRow("Total Aggravated", aggs),
+      row("Jail Breaks", ok(jb), {rate: jb ? [jb.success, jb.fail] : null}),
+      row("Total Aggravated", sumOf(aggs, "success") + ok(jb),
+          {rate: [sumOf(aggs, "success") + ok(jb), sumOf(aggs, "fail") + (jb ? jb.fail || 0 : 0)], cls: "ah-total", keep: true}),
       row("Money Taken", sumOf(aggs, "amount"), {money: true, cls: "ah-total"}),
-    ]));
-
-    // ── Community Services: each service, home vs away, served as a sentence ──
-    const split = summary.cs_split || {};
-    html += card("Community Services", kindRows(cs).concat([
-      totalRow("Total", cs),
-      row("In Home City", split.home || 0),
-      row("In Other Cities", split.away || 0),
-      row("Served as a Sentence", split.sentence || 0),
-    ]));
-
-    // ── Gym Trains: each activity, and memberships bought ──
-    const mem = kindOf("gym", "membership");
-    html += card("Gym Trains", fixedRows(gym, GYM_ROWS, k => k.kind, k => titleCase(k.kind)).concat([
-      totalRow("Total", gym),
-      row("Memberships Bought", ok(mem)),
     ]));
 
     // ── Medical Work: each case type, and why cases failed ──
@@ -341,25 +364,6 @@
       ]));
     });
 
-    // ── Jail: time inside and what was done there ──
-    const released = kindOf("jail", "released"), jd = cat("jail_duty");
-    html += card("Jail", [
-      row("Times Jailed", jailed ? jailed.n : 0),
-      row("Times Released", ok(released)),
-      row("Jailbreaks", ok(jb), {rate: jb ? [jb.success, jb.fail] : null}),
-    ].concat(kindRows(jd, k => "Duty · " + (k || "–"))).concat(jd.length ? [totalRow("Jail Duties", jd)] : []));
-
-    // ── Dog Trains ──
-    const DOG = {walkdog: "Walk the Dog", throwstick: "Throw a Stick", givebone: "Give a Bone"};
-    if (dogs.length) html += card("Dog Trains", kindRows(dogs, k => DOG[k] || k || "–").concat([totalRow("Total", dogs)]));
-
-    // ── Consumables Used ──
-    const cons = cat("consume");
-    if (cons.length) {
-      html += card("Consumables Used", cons.slice().sort((a, b) => b.units - a.units)
-        .map(k => row(k.kind || "–", k.units)).concat([row("Total", sumOf(cons, "units"), {cls: "ah-total", keep: true})]));
-    }
-
     // ── Drug Dealing ──
     const dBuy = cat("drug_buy"), dSell = cat("drug_sell");
     if (dBuy.length || dSell.length) {
@@ -374,15 +378,6 @@
       ], units("Sold · ", dSell), [
         row("Sales", sumOf(dSell, "amount"), {money: true, cls: "ah-total"}),
       ]), "A sale counts when the buyer accepts the offer.");
-    }
-
-    // ── Money Laundering (dirty money sent to banker contacts) ──
-    const sent = cat("launder");
-    if (sent.length) {
-      html += card("Money Laundering", kindRows(sent).concat([
-        totalRow("Launders Sent", sent),
-        row("Total Sent", sumOf(sent, "amount"), {money: true, cls: "ah-total"}),
-      ]), "Dirty money sent to banker contacts to be laundered.");
     }
 
     // ── Black Market ──
@@ -402,17 +397,6 @@
         totalRow("Profit Collections", biz),
         row("Collected", sumOf(biz, "amount"), {money: true, cls: "ah-total"}),
       ]);
-    }
-
-    // ── Training & Education ──
-    const ct = cat("career_training"), tc = cat("training_centre");
-    const study = kindOf("university", "study"), degree = kindOf("university", "degree");
-    if (ct.length || tc.length || study || degree) {
-      html += card("Training & Education", kindRows(ct, k => "Career · " + (k || "–"))
-        .concat(kindRows(tc, k => "Training Centre · " + (k || "–")), [
-          row("University Study", ok(study), {rate: study ? [study.success, study.fail] : null}),
-          row("Degrees Completed", ok(degree), {cls: "ah-total"}),
-        ], (summary.degrees || []).map(d => row("Degree · " + d, 1, {cls: "ah-sub"}))));
     }
 
     // Anything else the bot records later still shows up.
@@ -444,7 +428,11 @@
     const groups = summary.earn_groups || {};
     const title = "Earn History";
     const hz = hideZeros(title);
-    const allZero = !earns.length && !queue.length && !drugs;
+    const jd = cat("jail_duty"), gym = cat("gym").filter(k => k.kind !== "membership");
+    const ct = cat("career_training"), tc = cat("training_centre");
+    const study = kindOf("university", "study"), degree = kindOf("university", "degree");
+    const allZero = !earns.length && !queue.length && !drugs && !jd.length && !gym.length
+      && !ct.length && !tc.length && !study && !degree;
     if (allZero && hideEmpty()) return "";
 
     const cats = [["Summary", [
@@ -468,6 +456,20 @@
         .map(k => ({type: k.kind || "–", count: k.success}))]);
     }
     if (drugs) cats.push(["Drugs", [{type: "Drug manufacturing", count: drugs.success, rate: [drugs.success, drugs.fail]}]]);
+    // Jail duties, gym trains and study done by the bot, each type with its success rate.
+    const entries = (ks, label) => ks.slice().sort((a, b) => (b.success || 0) - (a.success || 0))
+      .map(k => ({type: label ? label(k.kind) : (k.kind || "–"), count: k.success, rate: [k.success, k.fail]}));
+    const addCat = (name, list) => {
+      const have = cats.find(c => c[0] === name);
+      if (have) have[1].push(...list); else cats.push([name, list]);
+    };
+    if (jd.length) addCat("Jail", entries(jd));
+    const GYM = Object.fromEntries(GYM_ROWS);
+    if (gym.length) addCat("Gym", entries(gym, k => GYM[k] || titleCase(k)));
+    const edu = entries(ct, k => "Career training · " + (k || "–")).concat(entries(tc, k => "Training centre · " + (k || "–")));
+    if (study) edu.push({type: "University study", count: study.success, rate: [study.success, study.fail]});
+    if (degree) edu.push({type: "Degrees completed", count: degree.success});
+    if (edu.length) addCat("Study", edu);
 
     let rows = "";
     for (const [name, entries] of cats) {
@@ -651,6 +653,7 @@
   window.ahCloseImport = closeImport;
   window.ahOnCharChange = onCharChange;
   window.ahToggleHideZeros = toggleHideZeros;
+  window.ahToggleSummaryGroup = toggleSummaryGroup;
   window.ahToggleHideEmpty = toggleHideEmpty;
   window.ahToggleAllLogs = toggleAllLogs;
   window.ahRunImport = runImport;
