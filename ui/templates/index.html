@@ -2462,11 +2462,17 @@
             <div id="ah-dt"></div>
           </div>
           <div data-ah-group="actions" data-ah-panel="summary" class="ah-panel-hidden">
-            <p class="ah-note">Built from the bot's own action log, laid out like the game's character
-              history page. Counts are successful actions with the success rate beside them; tap a ▸ row
-              for a breakdown.</p>
-            <div id="ah-totals" class="ah-totals"></div>
-            <div id="ah-summary" class="ch-grid"></div>
+            <div class="ah-hist-bar">
+              <label class="inline-toggle" title="Hide sections where every value is zero">Hide empty
+                <label class="toggle-label">
+                  <input type="checkbox" id="ah-hide-empty" onchange="ahToggleHideEmpty()">
+                  <span class="toggle"></span>
+                </label>
+              </label>
+              <span class="ah-note">Built from the bot's own action log. Counts are successful actions,
+                with the success rate beside them.</span>
+            </div>
+            <div id="ah-summary"></div>
           </div>
 
           <div class="ah-import-foot">

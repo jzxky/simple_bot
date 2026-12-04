@@ -22,12 +22,8 @@
 #ah-summary .ch-table td.ah-rate.good { color: var(--ok); }
 #ah-summary .ch-table td.ah-rate.poor { color: var(--bad); }
 #ah-summary tr.ah-total td { font-weight: 600; color: var(--text); }
-#ah-summary tr.ah-exp { cursor: pointer; }
-#ah-summary tr.ah-exp:hover td { background: rgba(200,168,75,.06); }
-#ah-summary tr.ah-exp .ah-caret { display: inline-block; width: 12px; color: var(--accent); transition: transform .15s; }
-#ah-summary tr.ah-exp.open .ah-caret { transform: rotate(90deg); }
-#ah-summary tr.ah-sub td { background: var(--surface); font-size: .78rem; }
-#ah-summary tr.ah-sub td.ch-key { padding-left: 28px; }
+#ah-summary tr.ah-sub td { font-size: .78rem; color: var(--muted); }
+#ah-summary tr.ah-sub td.ch-key { padding-left: 22px; }
 #action-history .ah-sec-note { padding: 4px 10px; font-size: .72rem; color: var(--muted); border-top: 1px solid var(--border); }
 #action-history .ah-empty { color: var(--muted); padding: 20px; text-align: center; font-size: 0.85rem; }
 
@@ -55,21 +51,6 @@
 /* Character picker and tabs stay in view while scrolling (below the main menu) */
 #action-history .ah-sticky { position: sticky; top: var(--ah-sticky-top, 0px); z-index: 20; background: var(--surface); padding-top: 6px; margin-top: -6px; }
 
-/* Headline totals */
-#action-history .ah-totals { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 10px; }
-#action-history .ah-tile { background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; min-width: 0; }
-#action-history .ah-tile .v { font-size: 1.05rem; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#action-history .ah-tile .l { font-size: 0.65rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
-@media (max-width: 640px) { #action-history .ah-totals { grid-template-columns: repeat(2, 1fr); } }
-
-/* Collapsible summary cards: title and total, tap to open */
-#ah-summary .ah-sec-head { cursor: pointer; user-select: none; }
-#ah-summary .ah-sec-head .ah-caret { display: inline-block; width: 12px; color: var(--accent); transition: transform .15s; transform: rotate(90deg); }
-#ah-summary .ah-sec.ah-collapsed .ah-sec-head .ah-caret { transform: none; }
-#ah-summary .ah-sec.ah-collapsed .ah-sec-head { border-bottom: none; }
-#ah-summary .ah-sec.ah-collapsed .ah-sec-body { display: none; }
-#ah-summary .ah-sec-total { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; font-size: 0.82rem; }
-#ah-summary .ah-sec.ah-collapsed { flex: 0 0 auto; }
 #ah-dt .dt-compact.dt-cards td.ah-msg { flex-basis: 100%; }
 /* .card clips overflow on phones; "clip" keeps that without making the card a
    scroll container, so the sticky picker can still stick to the page. */
@@ -106,3 +87,13 @@ body.ah-modal-open { overflow: hidden; }
 #imp-logs td:nth-child(2), #imp-logs td.num { white-space: nowrap; }
 @media (max-width: 640px) { #ah-import-overlay table.ah-table th:last-child, #imp-logs td:last-child { white-space: normal; } }
 #ah-import-overlay .ah-import-box > #imp-status:empty, #ah-import-overlay .ah-import-box > #imp-result:empty { display: none; }
+
+/* Bot History: laid out like the character history page */
+#action-history .ah-hist-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+#action-history .ah-hist-bar .inline-toggle { white-space: nowrap; font-size: 0.8rem; }
+#action-history .ah-hist-bar .ah-note { margin: 0; }
+#ah-summary .ch-grid { margin-bottom: 8px; }
+#ah-summary .ah-earn-rate { font-size: .72rem; color: var(--muted); font-weight: 400; margin-left: 6px; }
+#ah-summary .ah-earn-rate.good { color: var(--ok); }
+#ah-summary .ah-earn-rate.poor { color: var(--bad); }
+#ah-summary .ch-earn-count { white-space: nowrap; }
