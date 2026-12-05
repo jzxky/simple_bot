@@ -431,7 +431,8 @@
     const jd = cat("jail_duty"), gym = cat("gym").filter(k => k.kind !== "membership");
     const ct = cat("career_training"), tc = cat("training_centre");
     const study = kindOf("university", "study"), degree = kindOf("university", "degree");
-    const allZero = !earns.length && !queue.length && !drugs && !jd.length && !gym.length
+    const allZero = !earns.length && !queue.length && !drugs && !jd.length
+      && !cat("jail").some(k => k.kind === "stuffing" || k.kind === "gym") && !gym.length
       && !ct.length && !tc.length && !study && !degree;
     if (allZero && hideEmpty()) return "";
 
@@ -463,7 +464,10 @@
       const have = cats.find(c => c[0] === name);
       if (have) have[1].push(...list); else cats.push([name, list]);
     };
-    if (jd.length) addCat("Jail", entries(jd));
+    // Jail actions (stuffing, jail gym) sit with the jail duties.
+    const JAIL_ACT = {stuffing: "Stuffing", gym: "Jail gym"};
+    const ja = cat("jail").filter(k => JAIL_ACT[k.kind]);
+    if (jd.length || ja.length) addCat("Jail", entries(ja, k => JAIL_ACT[k]).concat(entries(jd)));
     const GYM = Object.fromEntries(GYM_ROWS);
     if (gym.length) addCat("Gym", entries(gym, k => GYM[k] || titleCase(k)));
     const edu = entries(ct, k => "Career training · " + (k || "–")).concat(entries(tc, k => "Training centre · " + (k || "–")));
