@@ -40,6 +40,8 @@ class SmartTravelTask(Task):
         # timer is free.
         if not cfg.load().get("smart_travel", {}).get("enabled", False):
             return False
+        if cfg.load().get("travel", {}).get("halt_all", False):
+            return False
         if not state.logged_in or state.in_jail or state.in_hospital:
             return False
         if state.hold_action_timer:
@@ -76,6 +78,8 @@ class SmartTravelTask(Task):
         reasons = []
         if not cfg.load().get("smart_travel", {}).get("enabled", False):
             reasons.append("Not enabled")
+        if cfg.load().get("travel", {}).get("halt_all", False):
+            reasons.append("All travel halted (City > Travel)")
         if not state.logged_in:
             reasons.append("Not logged in")
         if state.in_jail:

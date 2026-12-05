@@ -87,6 +87,9 @@ class CSPunishmentTask(Task):
         elif _can_do_away_cs(state):
             executor.execute(Action("do_community_service", in_home_city=False), state)
         else:
+            from executor import travel_halted
+            if travel_halted():
+                return
             state.add_log("CS punishment: away CS not available for this rank — travelling home.")
             executor.execute(Action("travel", target_city=state.home_city, method="own_vehicle"), state)
             return

@@ -62,6 +62,11 @@ from tasks.gym import GymTask
 from tasks.casino import CasinoTask
 from tasks.banking import BankingInvestTask
 from tasks.smart_travel_task import SmartTravelTask
+
+
+def _ex_travel_halted() -> bool:
+    from executor import travel_halted
+    return travel_halted()
 from tasks.respect import RespectTask
 from tasks.cs_punishment import CSPunishmentTask
 from tasks.online_age import OnlineAgeTask
@@ -702,7 +707,8 @@ def _run(c: dict):
                 try:
                     from executor import get_deferred_travel, clear_deferred_travel
                     _dt = get_deferred_travel()
-                    if _dt and state.timer_ready("travel"):
+                    # Held (not dropped) while all travel is halted.
+                    if _dt and state.timer_ready("travel") and not _ex_travel_halted():
                         clear_deferred_travel()
                         state.add_log(f"Travel timer free — resuming deferred travel to {_dt['target_city']}.")
                         _travel_queue.put(_dt)

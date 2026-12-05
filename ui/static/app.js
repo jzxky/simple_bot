@@ -623,6 +623,7 @@ function _buildPayload() {
     banking_auto_weed: (document.getElementById("banking_auto_weed")||{checked:false}).checked,
     banking_weed_queue_threshold: (document.getElementById("banking_weed_queue_threshold")||{value:5}).value,
     travel_ignore_closed:        (document.getElementById("travel_ignore_closed")||{checked:false}).checked,
+    travel_halt_all:             (document.getElementById("travel_halt_all")||{checked:false}).checked,
     bm_check_enabled:      (document.getElementById("bm_check_enabled")||{checked:true}).checked,
     bm_check_interval_min: parseInt((document.getElementById("bm_check_interval_min")||{value:"15"}).value)||15,
     bm_trading_enabled:    (document.getElementById("bm_trading_enabled")||{checked:false}).checked,

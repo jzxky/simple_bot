@@ -1807,7 +1807,7 @@ def handle_check_lawyer_cases(action: Action, state: GameState):
         if best_city:
             auto_travel = law_cfg.get("auto_travel", False)
             smart_enabled = c.get("smart_travel", {}).get("enabled", False)
-            if auto_travel and not smart_enabled:
+            if auto_travel and not smart_enabled and not travel_halted():
                 if "travel" in state.timers and not state.timer_ready("travel"):
                     return
                 state.add_log(f"Lawyer: no cases in {state.current_city}, travelling to {best_city} ({cases_by_city[best_city]} case(s)).")
@@ -6781,12 +6781,30 @@ def _drug_stock_travel_check(state: GameState) -> bool:
     return True
 
 
+_travel_halt_logged_at: "float | None" = None
+
+
+def travel_halted() -> bool:
+    """True while City > Travel > "Halt all travel" is on: the bot makes no
+    trips of any kind (smart travel, auto-travel, airport tab, urgent trips)."""
+    return bool(cfg.load().get("travel", {}).get("halt_all", False))
+
+
 def handle_travel(action: Action, state: GameState) -> int:
     """Travel to action.params["target_city"]; records the outcome for
     last_travel_outcome(). Steps that don't set an outcome themselves fall
     back to the last "Travel:" log line."""
-    global _last_travel_outcome
+    global _last_travel_outcome, _travel_halt_logged_at
     _last_travel_outcome = None
+    if travel_halted():
+        target = action.params.get("target_city", "")
+        msg = "Travel is halted (City > Travel) — not travelling" + (f" to {target}." if target else ".")
+        # Callers retry every cycle; keep the log to one line per 10 minutes.
+        if _travel_halt_logged_at is None or time.monotonic() - _travel_halt_logged_at >= 600:
+            _travel_halt_logged_at = time.monotonic()
+            state.add_log(msg)
+        _set_travel_outcome(False, "halted", msg)
+        return 0
     log_len = len(state.log)
     result = _handle_travel(action, state)
     if _last_travel_outcome is None:
@@ -7104,6 +7122,8 @@ def handle_gym(action: Action, state: GameState):
 
     # Travel to Chicago if needed
     if state.current_city != _CHICAGO:
+        if travel_halted():
+            return
         if not auto_travel:
             state.add_log("Gym: not in Chicago and auto-travel is off — skipping.")
             return
@@ -7333,7 +7353,7 @@ def handle_casino(action: Action, state: GameState):
     auto_travel = casino_cfg.get("auto_travel", False)
 
     if state.current_city != _BEIRUT:
-        if not auto_travel:
+        if not auto_travel or travel_halted():
             return
         state.add_log("Casino: travelling to Beirut...")
         result = handle_travel(Action("travel", target_city=_BEIRUT, method="own_vehicle"), state)

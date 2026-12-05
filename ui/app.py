@@ -624,6 +624,8 @@ def _apply_payload(c: dict, data: dict) -> dict:
 
     c.setdefault("travel", {})
     c["travel"]["ignore_closed"] = bool(data.get("travel_ignore_closed", False))
+    if "travel_halt_all" in data:
+        c["travel"]["halt_all"] = bool(data.get("travel_halt_all"))
 
     if "bm_check_enabled" in data:
         bm = c.setdefault("black_market", {})
