@@ -281,7 +281,9 @@
 
     // ── Character Information: headline counts; tap a ▸ row for its breakdown ──
     const jailed = kindOf("jail", "jailed"), jb = kindOf("jail", "jailbreak");
-    const made = sumOf(aggs, "amount") + sumOf(cw, "amount") + sumOf(earns, "amount");
+    // Laundered money was already the player's (or a client's), so banking
+    // work isn't counted as money made; Banking Work shows Total Laundered.
+    const made = sumOf(aggs, "amount") + sumOf(cw.filter(k => k.kind !== "banking"), "amount") + sumOf(earns, "amount");
     const split = summary.cs_split || {};
     const GYM = Object.fromEntries(GYM_ROWS);
     const DOG = {walkdog: "Walk the Dog", throwstick: "Throw a Stick", givebone: "Give a Bone"};
