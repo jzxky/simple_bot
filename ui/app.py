@@ -2730,16 +2730,6 @@ def players_refresh():
     return jsonify({"active_count": count, "last_updated": store.get("last_updated")})
 
 
-@app.route("/players/assign", methods=["POST"])
-def players_assign():
-    locked = _hub_locked_response()
-    if locked:
-        return locked
-    data = request.get_json()
-    pl.set_assignment(data["username"], data["context"], data.get("value", ""))
-    return jsonify({"ok": True})
-
-
 @app.route("/players/set_field", methods=["POST"])
 def players_set_field():
     locked = _hub_locked_response()
@@ -2812,17 +2802,6 @@ def players_groups_update_type():
     return jsonify({"ok": True})
 
 
-@app.route("/players/groups/update_assignment", methods=["POST"])
-def players_groups_update_assignment():
-    locked = _hub_locked_response()
-    if locked:
-        return locked
-    data = request.get_json()
-    import player_db as _db
-    _db.update_group_assignment(data.get("name", ""), data.get("context", "agg_crimes"), data.get("value", ""))
-    return jsonify({"ok": True})
-
-
 @app.route("/players/groups/rename", methods=["POST"])
 def players_groups_rename():
     locked = _hub_locked_response()
@@ -2852,42 +2831,6 @@ def players_set_group():
     data = request.get_json()
     pl.set_player_group(data["username"], data.get("group", ""))
     return jsonify({"ok": True})
-
-
-@app.route("/players/group_mass_assign", methods=["POST"])
-def players_group_mass_assign():
-    locked = _hub_locked_response()
-    if locked:
-        return locked
-    data = request.get_json()
-    count = pl.group_mass_assign(data["group"], data["context"], data.get("assignment", ""))
-    return jsonify({"ok": True, "count": count})
-
-
-@app.route("/players/import", methods=["POST"])
-def players_import():
-    locked = _hub_locked_response()
-    if locked:
-        return locked
-    data = request.get_json()
-    names = [n.strip() for n in data.get("names", []) if n.strip()]
-    context = data.get("context", "agg_crimes")
-    assignment = data.get("assignment", "blacklist")
-
-    import player_db as _db
-    known = {u.lower(): u for u in _db.get_usernames()}
-
-    matched = []
-    unmatched = []
-    for name in names:
-        canonical = known.get(name.lower())
-        if canonical:
-            pl.set_assignment(canonical, context, assignment)
-            matched.append(canonical)
-        else:
-            unmatched.append(name)
-
-    return jsonify({"assigned": len(matched), "matched": matched, "unmatched": unmatched})
 
 
 @app.route("/tasks/travel_destinations")

@@ -518,7 +518,7 @@
               <div class="setting-row">
                 <label for="payback_mode">Payback</label>
                 <select id="payback_mode" style="width:160px" onchange="autoSave()">
-                  {% for v, l in [('whitelist_only','Whitelist Only'),('not_blacklist','Not Blacklist'),('everyone','Everyone'),('nobody','Nobody')] %}
+                  {% for v, l in [('everyone','Everyone'),('friendly','Friendly'),('not_opps','Not Opps'),('nobody','Nobody')] %}
                   <option value="{{ v }}" {% if config.get('payback_mode','everyone') == v %}selected{% endif %}>{{ l }}</option>
                   {% endfor %}
                 </select>
@@ -565,7 +565,7 @@
               <div class="setting-row">
                 <label for="torch_payback_public">Payback Public</label>
                 <select id="torch_payback_public" style="width:160px" onchange="autoSave()">
-                  {% for v, l in [('whitelist_only','Whitelist Only'),('not_blacklist','Not Blacklist'),('everyone','Everyone'),('nobody','Nobody')] %}
+                  {% for v, l in [('everyone','Everyone'),('friendly','Friendly'),('not_opps','Not Opps'),('nobody','Nobody')] %}
                   <option value="{{ v }}" {% if config.aggravated_crimes.get('torch', {}).get('torch_payback_public', 'everyone') == v %}selected{% endif %}>{{ l }}</option>
                   {% endfor %}
                 </select>
@@ -573,7 +573,7 @@
               <div class="setting-row">
                 <label for="torch_payback_private">Payback Private</label>
                 <select id="torch_payback_private" style="width:160px" onchange="autoSave()">
-                  {% for v, l in [('whitelist_only','Whitelist Only'),('not_blacklist','Not Blacklist'),('everyone','Everyone'),('nobody','Nobody')] %}
+                  {% for v, l in [('everyone','Everyone'),('friendly','Friendly'),('not_opps','Not Opps'),('nobody','Nobody')] %}
                   <option value="{{ v }}" {% if config.aggravated_crimes.get('torch', {}).get('torch_payback_private', 'everyone') == v %}selected{% endif %}>{{ l }}</option>
                   {% endfor %}
                 </select>
@@ -2147,7 +2147,7 @@
               <label class="inline-toggle setting-row">Sync online time
                 <label class="toggle-label"><input type="checkbox" id="sync_online_time" {% if _sync.get('sync_online_time', True) %}checked{% endif %} onchange="autoSave()"><span class="toggle"></span></label>
               </label>
-              <label class="inline-toggle setting-row">Sync whitelists &amp; blacklists
+              <label class="inline-toggle setting-row">Sync player list
                 <label class="toggle-label"><input type="checkbox" id="sync_lists" {% if _sync.get('sync_lists', True) %}checked{% endif %} onchange="autoSave()"><span class="toggle"></span></label>
               </label>
               <label class="inline-toggle setting-row">Sync groups
@@ -2806,7 +2806,7 @@
         <!-- Groups tab -->
         <div id="pl-tab-groups" class="tab-panel">
           <div id="pl-groups-locked-note" class="pl-toolbar" style="display:none;margin-bottom:10px;color:var(--muted);font-size:13px">
-            Groups, members and player assignments (whitelist/blacklist, alias, notes, monitoring) are managed on Player Hub and mirrored to this bot. Edit them in the hub.
+            Groups, members and player details (alias, notes, monitoring) are managed on Player Hub and mirrored to this bot. Edit them in the hub.
           </div>
           <div id="pl-group-create-toolbar" class="pl-toolbar" style="margin-bottom:10px">
             <input type="text" id="pl-new-group-name" class="task-select" placeholder="Group name…"
@@ -2839,8 +2839,6 @@
                   <th class="pl-th">Name</th>
                   <th class="pl-th">Type</th>
                   <th class="pl-th">Colour</th>
-                  <th class="pl-th">Agg</th>
-                  <th class="pl-th">Case Work</th>
                   <th class="pl-th">Members</th>
                   <th class="pl-th" style="width:70px"></th>
                 </tr>

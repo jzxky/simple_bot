@@ -5716,7 +5716,6 @@ function _plUpdateSummary() {
 
 const _PL_STATUS_LABEL = { local: "Online (local)", online: "Online", offline: "Offline" };
 const _PL_STATUS_ORDER = { local: 0, online: 1, offline: 2 };
-const _PL_ASSIGN_LABEL = v => v ? v[0].toUpperCase() + v.slice(1) : "";
 let _plTable = null;
 
 function _plStatusDot(username) {
@@ -5756,10 +5755,6 @@ function _plEnsureTable() {
        value: p => p.character_age || null, render: p => p.character_age ? _fmtAge(p.character_age) : ""},
       {key: "jail_age", label: "Jail Age", type: "number", filter: false, search: false,
        value: p => p.jail_age || null, render: p => p.jail_age ? _fmtAge(p.jail_age) : ""},
-      {key: "agg_crimes", label: "Agg", hidden: true, filterLabel: _PL_ASSIGN_LABEL,
-       render: p => p.agg_crimes ? `<span class="pl-assign-badge pl-assign-${escHtml(p.agg_crimes)}">${escHtml(p.agg_crimes)}</span>` : ""},
-      {key: "case_work", label: "Case Work", hidden: true, filterLabel: _PL_ASSIGN_LABEL,
-       render: p => p.case_work ? `<span class="pl-assign-badge pl-assign-${escHtml(p.case_work)}">${escHtml(p.case_work)}</span>` : ""},
     ],
     noun: "players", nounOne: "player",
     searchPlaceholder: "Search name, alias, rank, city…",
@@ -5818,22 +5813,6 @@ function _plDetailHtml(p) {
     <select onchange="plSetGroup(${escJsStr(p.username)}, this.value, this)" onclick="event.stopPropagation()"
       ${_plHubManaged ? 'disabled title="Managed on Player Hub"' : ''}>
       <option value="">— none —</option>${groupOpts}
-    </select>
-  </div>
-  <div class="pl-detail-item">
-    <span class="pl-detail-label">Agg Crimes</span>
-    <select onchange="plSetAssignment(${escJsStr(p.username)}, 'agg_crimes', this.value)" onclick="event.stopPropagation()" ${_plHubManaged ? 'disabled title="Managed on Player Hub"' : ''}>
-      <option value="" ${!p.agg_crimes?'selected':''}>— none —</option>
-      <option value="whitelist" ${p.agg_crimes==='whitelist'?'selected':''}>Whitelist</option>
-      <option value="blacklist" ${p.agg_crimes==='blacklist'?'selected':''}>Blacklist</option>
-    </select>
-  </div>
-  <div class="pl-detail-item">
-    <span class="pl-detail-label">Case Work</span>
-    <select onchange="plSetAssignment(${escJsStr(p.username)}, 'case_work', this.value)" onclick="event.stopPropagation()" ${_plHubManaged ? 'disabled title="Managed on Player Hub"' : ''}>
-      <option value="" ${!p.case_work?'selected':''}>— none —</option>
-      <option value="whitelist" ${p.case_work==='whitelist'?'selected':''}>Whitelist</option>
-      <option value="blacklist" ${p.case_work==='blacklist'?'selected':''}>Blacklist</option>
     </select>
   </div>
 </div>
@@ -6131,17 +6110,6 @@ function _tjToggleCareer(expandId, occupation, city) {
 
 // ── Assignments & groups ──────────────────────────────────────────────────────
 
-function plSetAssignment(username, context, value) {
-  fetch("/players/assign", {
-    method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({username, context, value}),
-  }).then(() => {
-    const p = _plData.find(x => x.username === username);
-    if (p) p[context] = value;
-    _plRenderTable();
-  }).catch(() => {});
-}
-
 function plSetField(username, field, value) {
   fetch("/players/set_field", {
     method: "POST", headers: {"Content-Type": "application/json"},
@@ -6216,32 +6184,6 @@ function plRefresh() {
     });
 }
 
-function plRunImport() {
-  const textarea = document.getElementById("pl-import-text");
-  const context  = document.getElementById("pl-import-context")?.value;
-  const assign   = document.getElementById("pl-import-assignment")?.value;
-  const btn      = document.querySelector("#pl-tab-import .action-btn");
-  if (!textarea || !context || !assign) return;
-  const names = textarea.value.split("\n").map(s => s.trim()).filter(Boolean);
-  if (!names.length) return;
-  if (btn) { btn.disabled = true; btn.textContent = "Importing…"; }
-  fetch("/players/import", {
-    method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({names, context, assignment: assign}),
-  }).then(r => r.json())
-    .then(d => {
-      loadPlayers();
-      if (btn) { btn.disabled = false; btn.textContent = "Import"; }
-      textarea.value = "";
-      const report = document.getElementById("pl-import-report");
-      if (report) {
-        report.style.display = "block";
-        report.textContent = `Assigned ${d.assigned} player(s). Unmatched: ${(d.unmatched||[]).join(", ")||"none"}`;
-      }
-    })
-    .catch(() => { if (btn) { btn.disabled = false; btn.textContent = "Import"; } });
-}
-
 // ── Groups tab ────────────────────────────────────────────────────────────────
 
 let _plGroupExpanded = {};
@@ -6260,7 +6202,7 @@ function _plRenderGroupsTab(groups) {
   const tbody = document.getElementById("pl-groups-tbody");
   if (!tbody) return;
   if (!groups || !groups.length) {
-    tbody.innerHTML = `<tr><td colspan="7" style="padding:12px;color:var(--muted);text-align:center">No groups yet.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="5" style="padding:12px;color:var(--muted);text-align:center">No groups yet.</td></tr>`;
     return;
   }
 
@@ -6269,10 +6211,6 @@ function _plRenderGroupsTab(groups) {
 
   const rows = [];
   groups.forEach(g => {
-    const aggSel = ["","whitelist","blacklist"].map(v =>
-      `<option value="${v}" ${g.agg_crimes===v?'selected':''}>${v||"—"}</option>`).join("");
-    const cwSel = ["","whitelist","blacklist"].map(v =>
-      `<option value="${v}" ${g.case_work===v?'selected':''}>${v||"—"}</option>`).join("");
     const typeSel = ["neutral","friendly","enemy"].map(v =>
       `<option value="${v}" ${g.type===v?'selected':''}>${v.charAt(0).toUpperCase()+v.slice(1)}</option>`).join("");
     const colorSel = _plColorSelect(g.color, `plUpdateGroupColor(${escJsStr(g.name)}, this.value)`);
@@ -6284,12 +6222,6 @@ function _plRenderGroupsTab(groups) {
         <select class="pl-filter-input" onchange="plUpdateGroupType(${escJsStr(g.name)}, this.value)">${typeSel}</select>
       </td>
       <td onclick="event.stopPropagation()">${colorSel}</td>
-      <td onclick="event.stopPropagation()">
-        <select class="pl-filter-input" onchange="plUpdateGroupAssignment(${escJsStr(g.name)}, 'agg_crimes', this.value)">${aggSel}</select>
-      </td>
-      <td onclick="event.stopPropagation()">
-        <select class="pl-filter-input" onchange="plUpdateGroupAssignment(${escJsStr(g.name)}, 'case_work', this.value)">${cwSel}</select>
-      </td>
       <td>${g.member_count||0}</td>
       <td style="white-space:nowrap">${_plHubManaged ? "" : `
         <button class="pl-icon-btn" title="Edit group" onclick="event.stopPropagation();plOpenEditGroupModal(${escJsStr(g.name)})">${EDIT}</button>
@@ -6298,7 +6230,7 @@ function _plRenderGroupsTab(groups) {
     </tr>`);
 
     if (expanded) {
-      rows.push(`<tr class="pl-detail-row"><td colspan="7">
+      rows.push(`<tr class="pl-detail-row"><td colspan="5">
         <div class="pl-detail" id="plgdetail-${escHtml(g.name)}">
           <div id="plgmembers-${escHtml(g.name)}" style="color:var(--muted);font-size:0.83rem">Loading…</div>
         </div>
@@ -6347,17 +6279,13 @@ function _plLoadGroupMembers(groupName) {
       el.innerHTML = `<table class="pl-history-table" style="width:100%">
         <thead><tr>
           <th>Name</th><th>Rank</th><th>Occupation</th><th>City</th>
-          <th>Agg (individual)</th><th>Case Work (individual)</th>
         </tr></thead>
         <tbody>${members.map(p => {
-          const aggBadge = p.agg_crimes ? `<span class="pl-assign-badge pl-assign-${p.agg_crimes}">${p.agg_crimes}</span>` : "—";
-          const cwBadge  = p.case_work  ? `<span class="pl-assign-badge pl-assign-${p.case_work}">${p.case_work}</span>`   : "—";
           return `<tr>
             <td>${escHtml(p.username)}</td>
             <td>${escHtml(p.rank||"—")}</td>
             <td>${escHtml(p.occupation||"—")}</td>
             <td>${escHtml(p.homecity||"—")}</td>
-            <td>${aggBadge}</td><td>${cwBadge}</td>
           </tr>`;
         }).join("")}</tbody>
       </table>`;
@@ -6546,16 +6474,6 @@ function plUpdateGroupType(name, group_type) {
   }).then(() => {
     const g = _plGroups.find(x => x.name === name);
     if (g) g.type = group_type;
-  }).catch(() => {});
-}
-
-function plUpdateGroupAssignment(name, context, value) {
-  fetch("/players/groups/update_assignment", {
-    method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({name, context, value}),
-  }).then(() => {
-    const g = _plGroups.find(x => x.name === name);
-    if (g) g[context] = value;
   }).catch(() => {});
 }
 
