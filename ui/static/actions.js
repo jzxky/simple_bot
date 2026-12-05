@@ -131,272 +131,370 @@
       b.classList.toggle("on", cur.length === 1 && cur[0] === b.dataset.cat));
   }
 
-  // ── Character history summary ─────────────────────────────────────────────
+  // ── Bot History (character history layout) ───────────────────────────────
+  let lastSummary = null;
   async function loadSummary() {
     const panel = document.querySelector('[data-ah-panel="summary"]');
     if (!panel || panel.classList.contains("ah-panel-hidden")) return;
     const ch = character();
     const r = await fetch("/api/actions/summary" + (ch ? "?character=" + encodeURIComponent(ch) : ""));
-    renderSummaryGrid(await r.json());
+    lastSummary = await r.json();
+    renderSummaryGrid(lastSummary);
   }
 
-  // Structured like the game's character history page (same section names and
-  // row names), but counted from the bot's own action log, so it works for
-  // players who don't have character history. Counts are successful actions;
-  // the % beside a row is its success rate. Rows with a ▸ expand.
+  // Laid out like the game's character history page: two columns of section
+  // cards, each with a hide-zeros toggle, then a full-width Earn History table
+  // grouped by earn category. Counted from the bot's own action log, so it
+  // works for players without character history. Counts are successful
+  // actions; the % beside a row is its success rate.
   const CRIME_ROWS = [  // [action kind, character history row name]
     ["pickpocket", "Pickpocketing"], ["mugging", "Muggings"], ["breaking", "Break & Enters"],
     ["torch", "Torches"], ["armed", "Armed Robberies"], ["hack", "Hacking"],
   ];
-  const CAREER_SECTIONS = [  // [case work kind, character history section]
-    ["banking", "Banking Work"], ["hospital", "Medical Work"], ["lawyer", "Law Work"],
-    ["engineering", "Engineering"], ["fire", "Fire Fighter"],
-  ];
-  const KIND_LABELS = Object.assign(Object.fromEntries(CRIME_ROWS.concat(CAREER_SECTIONS)), {
-    manufacture: "Drug manufacturing", study: "Study", degree: "Degree completed",
+  const GYM_ROWS = [["weights", "Weights"], ["pool", "Pool Lengths"], ["treadmill", "Treadmill"], ["spa", "Spa / Sauna"]];
+  const MEDICAL_ROWS = [["sex_change", "Sex Changes"], ["bionics", "Bionic Surgery"], ["flu", "Flu Treatment"],
+                        ["recover", "Recovery"], ["dna", "DNA Processing"]];
+  const FIRE_ROWS = [["fire", "Fires Put Out"], ["investigation", "Investigations"], ["inspection", "Inspections"]];
+  // Labels for action types in the Database table.
+  const KIND_LABELS = Object.assign(Object.fromEntries(CRIME_ROWS), {
+    banking: "Banking Work", hospital: "Medical Work", lawyer: "Law Work", engineering: "Engineering",
+    fire: "Fire Fighter", manufacture: "Drug manufacturing", study: "Study", degree: "Degree completed",
   });
+  const CASE_TYPE_LABELS = {unknown: "Other", other: "Other"};
 
-  const CASE_TYPE_LABELS = {
-    sex_change: "Sex Changes", bionics: "Bionic Surgery", flu: "Flu Treatment", recover: "Recovery",
-    dna: "DNA Processing", fire: "Fires", investigation: "Investigations", inspection: "Inspections",
-    unknown: "Other", other: "Other",
-  };
-  function caseTypeLabel(kind, t) {
-    if (CASE_TYPE_LABELS[t]) return CASE_TYPE_LABELS[t];
-    return t.charAt(0).toUpperCase() + t.slice(1);
-  }
+  function titleCase(s) { s = String(s || "–"); return s.charAt(0).toUpperCase() + s.slice(1); }
   function n(v) { return Number(v || 0).toLocaleString(); }
   function rateCell(success, fail) {
     const done = (success || 0) + (fail || 0);
     if (!done) return '<td class="ah-rate"></td>';
     const pct = Math.round(100 * success / done);
-    return `<td class="ah-rate ${pct >= 75 ? "good" : pct < 40 ? "poor" : ""}">${pct}%</td>`;
+    return `<td class="ah-rate ${pct >= 75 ? "good" : pct < 40 ? "poor" : ""}" title="${n(success)} of ${n(done)} succeeded">${pct}%</td>`;
   }
   function sumOf(kinds, key) { return kinds.reduce((a, k) => a + (k[key] || 0), 0); }
 
-  // One key/value row. opts: rate [success, fail], money (value is $),
-  // cls, sub (child rows [{label, value, rate}] shown when tapped).
+  // A row: {label, value, money, rate: [success, fail], cls}. zero = hideable.
+  function row(label, value, opts) { return Object.assign({label, value}, opts || {}); }
+  function rowZero(r) { return !Number(r.value || 0) && !(r.rate && r.rate[1]); }
+  // A row with r.sub expands (tap) to show its breakdown; which rows are open
+  // is kept across live refreshes.
+  const groupOpen = new Set();
   let _grp = 0;
-  const groupOpen = new Set();  // labels of expanded rows, kept across re-renders
-  function chRow(label, value, opts) {
-    opts = opts || {};
-    const rate = opts.rate ? rateCell(opts.rate[0], opts.rate[1]) : '<td class="ah-rate"></td>';
-    const val = `<td class="ch-val${opts.money ? " ch-money" : ""}">${opts.money ? esc(money(value) || "$0") : n(value)}</td>`;
-    if (!opts.sub || !opts.sub.length) {
-      return `<tr${opts.cls ? ` class="${opts.cls}"` : ""}><td class="ch-key">${esc(label)}</td>${val}${rate}</tr>`;
+  function rowHtml(r, withRate, hz) {
+    const val = r.money ? esc(money(r.value) || "$0") : n(r.value);
+    const rate = withRate ? (r.rate ? rateCell(r.rate[0], r.rate[1]) : '<td class="ah-rate"></td>') : "";
+    const sub = r.sub ? (hz ? r.sub.filter(x => !rowZero(x)) : r.sub) : [];
+    if (!sub.length) {
+      return `<tr${r.cls ? ` class="${r.cls}"` : ""}><td class="ch-key">${esc(r.label)}</td>` +
+        `<td class="ch-val${r.money ? " ch-money" : ""}">${val}</td>${rate}</tr>`;
     }
-    const g = "g" + (++_grp);
-    const open = groupOpen.has(label);
-    let html = `<tr class="ah-exp${opts.cls ? " " + opts.cls : ""}${open ? " open" : ""}" data-group="${g}" data-label="${esc(label)}" onclick="ahToggleSummaryGroup(this)">
-      <td class="ch-key"><span class="ah-caret">▸</span> ${esc(label)}</td>${val}${rate}</tr>`;
-    for (const x of opts.sub) {
-      html += `<tr class="ah-sub" data-parent="${g}"${open ? "" : ' style="display:none"'}><td class="ch-key">${esc(x.label)}</td>
-        <td class="ch-val">${x.units ? n(x.value) + " used" : n(x.value)}</td>
-        ${x.rate ? rateCell(x.rate[0], x.rate[1]) : '<td class="ah-rate"></td>'}</tr>`;
+    const g = "g" + (++_grp), open = groupOpen.has(r.label);
+    let html = `<tr class="ah-exp${r.cls ? " " + r.cls : ""}${open ? " open" : ""}" data-group="${g}" data-label="${esc(r.label)}" onclick="ahToggleSummaryGroup(this)">` +
+      `<td class="ch-key"><span class="ah-caret">▸</span>${esc(r.label)}</td><td class="ch-val">${val}</td>${rate}</tr>`;
+    for (const x of sub) {
+      html += `<tr class="ah-sub${x.cls ? " " + x.cls : ""}" data-parent="${g}"${open ? "" : ' style="display:none"'}>` +
+        `<td class="ch-key">${esc(x.label)}</td><td class="ch-val${x.money ? " ch-money" : ""}">${x.money ? esc(money(x.value) || "$0") : n(x.value)}</td>` +
+        `${withRate ? (x.rate ? rateCell(x.rate[0], x.rate[1]) : '<td class="ah-rate"></td>') : ""}</tr>`;
     }
     return html;
   }
-  // Sections open on desktop and start collapsed on phones; a tap on the
-  // title flips one, and the choice survives re-renders.
-  const sectionOpen = {};
-  function isOpen(title) {
-    return title in sectionOpen ? sectionOpen[title] : !window.matchMedia("(max-width: 640px)").matches;
+  function toggleSummaryGroup(tr) {
+    const open = !tr.classList.contains("open");
+    tr.classList.toggle("open", open);
+    if (open) groupOpen.add(tr.dataset.label); else groupOpen.delete(tr.dataset.label);
+    tr.closest("table").querySelectorAll(`tr.ah-sub[data-parent="${tr.dataset.group}"]`)
+      .forEach(x => x.style.display = open ? "" : "none");
   }
-  function chSection(title, rows, note, total) {
-    if (!rows) return "";
-    // Cards that never show a success rate don't need the % column.
-    if (!/class="ah-rate[^"]*">[^<]/.test(rows)) rows = rows.split('<td class="ah-rate"></td>').join("");
-    const open = isOpen(title);
-    return `<div class="ch-grid-item"><div class="ch-section ah-sec${open ? "" : " ah-collapsed"}" data-title="${esc(title)}">
-      <div class="ch-section-head ah-sec-head" onclick="ahToggleSection(this)">
-        <span class="ah-caret">▸</span><span class="ch-section-title">${esc(title)}</span>
-        ${total !== undefined && total !== "" ? `<span class="ah-sec-total">${esc(total)}</span>` : ""}
-      </div>
-      <div class="ah-sec-body"><table class="ch-table">${rows}</table>
-      ${note ? `<div class="ah-sec-note">${esc(note)}</div>` : ""}</div></div></div>`;
+
+  // Per-card "hide zero values" and the page-wide "Hide empty" toggle, both
+  // remembered like the character history page's.
+  function hzKey(title) { return "ah-hz-" + title; }
+  function hideZeros(title) {
+    try { const v = localStorage.getItem(hzKey(title)); return v === null ? true : v === "true"; } catch (e) { return true; }
   }
-  function toggleSection(head) {
-    const sec = head.closest(".ah-sec");
-    const open = sec.classList.toggle("ah-collapsed") === false;
-    sectionOpen[sec.dataset.title] = open;
+  function hideEmpty() { try { return localStorage.getItem("ah-hide-empty") === "true"; } catch (e) { return false; } }
+  function toggleHideZeros(title) {
+    try { localStorage.setItem(hzKey(title), hideZeros(title) ? "false" : "true"); } catch (e) { /* private mode */ }
+    if (lastSummary) renderSummaryGrid(lastSummary);
   }
-  function subRows(kinds, withRate) {
+  function toggleHideEmpty() {
+    try { localStorage.setItem("ah-hide-empty", hideEmpty() ? "false" : "true"); } catch (e) { /* private mode */ }
+    if (lastSummary) renderSummaryGrid(lastSummary);
+  }
+
+  // One card. rows: array of row() objects. Returns "" when the page hides
+  // empty cards and this one has nothing.
+  function card(title, rows, note) {
+    const allZero = !rows.length || rows.every(r => r.keep || rowZero(r));
+    if (allZero && hideEmpty()) return "";
+    const hz = hideZeros(title);
+    const shown = hz ? rows.filter(r => !rowZero(r) && !(allZero && r.keep)) : rows;
+    const withRate = shown.some(r => [r].concat(r.sub || []).some(x => x.rate && (x.rate[0] || x.rate[1])));
+    const toggle = `<label class="toggle-label ch-hz-toggle" title="Hide zero values">
+      <input type="checkbox" ${hz ? "checked" : ""} data-title="${esc(title)}" onchange="ahToggleHideZeros(this.dataset.title)">
+      <span class="toggle"></span></label>`;
+    const body = shown.length
+      ? `<table class="ch-table">${shown.map(r => rowHtml(r, withRate, hz)).join("")}</table>`
+      : `<p class="ch-empty-note">All values zero</p>`;
+    return `<div class="ch-grid-item"><div class="ch-section${shown.length ? "" : " ch-section-empty"}">
+      <div class="ch-section-head"><span class="ch-section-title">${esc(title)}</span>${toggle}</div>
+      ${body}${note && shown.length ? `<div class="ah-sec-note">${esc(note)}</div>` : ""}</div></div>`;
+  }
+
+  // Rows for known types in a fixed order, then any others the log holds.
+  function fixedRows(items, fixed, keyOf, labelOf) {
+    const known = new Set(fixed.map(f => f[0]));
+    const out = fixed.map(([k, label]) => {
+      const it = items.find(x => keyOf(x) === k);
+      return row(label, it ? it.success : 0, {rate: it ? [it.success, it.fail] : null});
+    });
+    items.filter(x => !known.has(keyOf(x))).sort((a, b) => (b.success || 0) - (a.success || 0))
+      .forEach(x => out.push(row(labelOf(x), x.success, {rate: [x.success, x.fail]})));
+    return out;
+  }
+  function kindRows(kinds, label) {
     return kinds.slice().sort((a, b) => (b.success || 0) - (a.success || 0))
-      .map(k => ({label: k.kind || "–", value: k.success, rate: withRate ? [k.success, k.fail] : null}));
+      .map(k => row(label ? label(k.kind) : (k.kind || "–"), k.success, {rate: [k.success, k.fail]}));
+  }
+  function totalRow(label, kinds, opts) {
+    return row(label, sumOf(kinds, "success"), Object.assign({rate: [sumOf(kinds, "success"), sumOf(kinds, "fail")], cls: "ah-total", keep: true}, opts || {}));
   }
 
   function renderSummaryGrid(summary) {
     const byKind = summary.by_kind || [];
-    const caseTypes = summary.case_types || [];
-    _grp = 0;
+    const caseTypes = (summary.case_types || []).map(t => Object.assign({}, t, {success: t.n}));
     const box = document.getElementById("ah-summary");
+    _grp = 0;
+    const he = document.getElementById("ah-hide-empty");
+    if (he) he.checked = hideEmpty();
     const byCat = {};
     byKind.forEach(k => (byCat[k.category] = byCat[k.category] || []).push(k));
     const cat = c => byCat[c] || [];
     const kindOf = (c, kind) => cat(c).find(k => k.kind === kind);
+    const ok = k => (k ? k.success || 0 : 0);
+    const caseKind = kind => kindOf("case_work", kind);
+    const typesOf = kind => caseTypes.filter(t => t.kind === kind);
     let html = "";
 
-    // ── Character Information ──
-    let info = "";
+    const aggs = cat("agg"), cw = cat("case_work"), earns = cat("earn");
     const gym = cat("gym").filter(k => k.kind !== "membership");
-    if (gym.length) info += chRow("Gym Trains", sumOf(gym, "success"), {sub: subRows(gym)});
-    if (cat("community_service").length) {
-      info += chRow("Community Services", sumOf(cat("community_service"), "success"), {sub: subRows(cat("community_service"))});
-    }
-    if (cat("dog_train").length) {
-      info += chRow("Dog Trains", sumOf(cat("dog_train"), "success"), {sub: subRows(cat("dog_train"))});
-    }
-    if (cat("consume").length) {
-      info += chRow("Consumables Used", sumOf(cat("consume"), "units"),
-        {sub: cat("consume").slice().sort((a, b) => b.units - a.units).map(k => ({label: k.kind || "–", value: k.units, units: true}))});
-    }
-    if (cat("fire_duty").length) {
-      const f = cat("fire_duty");
-      info += chRow("Fire Duties", sumOf(f, "success"), {rate: [sumOf(f, "success"), sumOf(f, "fail")], sub: subRows(f, true)});
-    }
-    const jailed = kindOf("jail", "jailed");
-    if (jailed) info += chRow("Times Jailed", jailed.n);
-    const jb = kindOf("jail", "jailbreak");
-    if (jb) info += chRow("Jailbreaks", jb.success, {rate: [jb.success, jb.fail]});
-    if (cat("jail_duty").length) {
-      const d = cat("jail_duty");
-      info += chRow("Jail Duties", sumOf(d, "success"), {rate: [sumOf(d, "success"), sumOf(d, "fail")], sub: subRows(d, true)});
-    }
-    html += chSection("Character Information", info);
+    const cs = cat("community_service"), dogs = cat("dog_train");
 
-    // ── Crimes Committed ──
-    const aggs = cat("agg");
-    if (aggs.length) {
-      let rows = "";
-      const known = new Set(CRIME_ROWS.map(r => r[0]));
-      for (const [kind, label] of CRIME_ROWS) {
-        const k = kindOf("agg", kind);
-        if (k) rows += chRow(label, k.success, {rate: [k.success, k.fail]});
-      }
-      aggs.filter(k => !known.has(k.kind)).forEach(k => { rows += chRow(k.kind || "Other", k.success, {rate: [k.success, k.fail]}); });
-      rows += chRow("Total Aggravated", sumOf(aggs, "success"), {rate: [sumOf(aggs, "success"), sumOf(aggs, "fail")], cls: "ah-total"});
-      rows += chRow("Money Taken", sumOf(aggs, "amount"), {money: true, cls: "ah-total"});
-      html += chSection("Crimes Committed", rows, "", n(sumOf(aggs, "success")));
-    }
+    // ── Character Information: headline counts; tap a ▸ row for its breakdown ──
+    const jailed = kindOf("jail", "jailed"), jb = kindOf("jail", "jailbreak");
+    // Laundered money was already the player's (or a client's), so banking
+    // work isn't counted as money made; Banking Work shows Total Laundered.
+    const made = sumOf(aggs, "amount") + sumOf(cw.filter(k => k.kind !== "banking"), "amount") + sumOf(earns, "amount");
+    const split = summary.cs_split || {};
+    const GYM = Object.fromEntries(GYM_ROWS);
+    const DOG = {walkdog: "Walk the Dog", throwstick: "Throw a Stick", givebone: "Give a Bone"};
+    const cons = cat("consume"), sent = cat("launder");
+    const mem = kindOf("gym", "membership");
+    html += card("Character Information", [
+      row("Community Services", sumOf(cs, "success"), {sub: kindRows(cs).concat([
+        row("In Home City", split.home || 0, {cls: "ah-subtotal"}),
+        row("In Other Cities", split.away || 0, {cls: "ah-subtotal"}),
+        row("Served as a Sentence", split.sentence || 0, {cls: "ah-subtotal"}),
+      ])}),
+      row("Gym Trains", sumOf(gym, "success"), {sub: kindRows(gym, k => GYM[k] || titleCase(k))
+        .concat([row("Memberships Bought", ok(mem), {cls: "ah-subtotal"})])}),
+      row("Dog Trains", sumOf(dogs, "success"), {sub: kindRows(dogs, k => DOG[k] || k || "–")}),
+      row("Consumables Used", sumOf(cons, "units"), {sub: cons.slice().sort((a, b) => b.units - a.units)
+        .map(k => row(k.kind || "–", k.units))}),
+      row("Gangster Launders", sumOf(sent, "success"), {rate: [sumOf(sent, "success"), sumOf(sent, "fail")],
+        sub: kindRows(sent).concat([row("Total Sent", sumOf(sent, "amount"), {money: true, cls: "ah-subtotal"})])}),
+      row("Case Work", sumOf(cw, "success"), {rate: [sumOf(cw, "success"), sumOf(cw, "fail")]}),
+      row("Aggravated Crimes", sumOf(aggs, "success") + ok(jb),
+          {rate: [sumOf(aggs, "success") + ok(jb), sumOf(aggs, "fail") + (jb ? jb.fail || 0 : 0)]}),
+      row("Manual Earns", sumOf(earns, "success"), {rate: [sumOf(earns, "success"), sumOf(earns, "fail")]}),
+      row("Times Jailed", jailed ? jailed.n : 0),
+      row("Money Made", made, {money: true, cls: "ah-total"}),
+    ]);
 
-    // ── Career sections (case work): successful work by type, no fails ──
-    const cw = cat("case_work");
-    const careerKinds = new Set(CAREER_SECTIONS.map(c => c[0]));
-    const careers = CAREER_SECTIONS.concat(cw.filter(k => !careerKinds.has(k.kind)).map(k => [k.kind, k.kind || "Case Work"]));
-    for (const [kind, title] of careers) {
-      const k = kindOf("case_work", kind);
-      if (!k) continue;
-      const types = caseTypes.filter(t => t.kind === kind);
-      let rows = "";
-      if (kind === "banking") {
-        const own = types.find(t => t.type === "own");
-        const client = types.find(t => t.type === "client");
-        rows += chRow("Launders for Clients", client ? client.n : 0);
-        rows += chRow("Own Money Laundered", own ? own.n : 0);
-        rows += chRow("Total Laundered", k.amount, {money: true, cls: "ah-total"});
-      } else {
-        for (const t of types) rows += chRow(caseTypeLabel(kind, t.type), t.n);
-        if (types.length !== 1) rows += chRow("Total", k.success, {cls: "ah-total"});
-        if (kind === "hospital" && k.fail) {
-          rows += chRow("Failures", k.fail, {sub: (summary.hospital_fails || []).map(f => ({label: f.message || "(no message)", value: f.n}))});
-        }
-        if (k.amount) rows += chRow("Earned", k.amount, {money: true, cls: "ah-total"});
-      }
-      html += chSection(title, rows, "", kind === "banking" ? money(k.amount) : n(k.success));
-    }
+    // ── Crimes Committed (jailbreaks count with the aggravated crimes) ──
+    html += card("Crimes Committed", fixedRows(aggs, CRIME_ROWS, k => k.kind, k => k.kind || "Other").concat([
+      row("Jail Breaks", ok(jb), {rate: jb ? [jb.success, jb.fail] : null}),
+      row("Total Aggravated", sumOf(aggs, "success") + ok(jb),
+          {rate: [sumOf(aggs, "success") + ok(jb), sumOf(aggs, "fail") + (jb ? jb.fail || 0 : 0)], cls: "ah-total", keep: true}),
+      row("Money Taken", sumOf(aggs, "amount"), {money: true, cls: "ah-total"}),
+    ]));
 
-    // ── Money sent to contacts to be laundered ──
-    const sent = cat("launder");
-    if (sent.length) {
-      let rows = chRow("Launders Sent", sumOf(sent, "success"),
-        {rate: [sumOf(sent, "success"), sumOf(sent, "fail")], sub: subRows(sent)});
-      rows += chRow("Total Sent", sumOf(sent, "amount"), {money: true, cls: "ah-total"});
-      html += chSection("Money Laundering", rows, "Dirty money sent to banker contacts to be laundered.",
-        money(sumOf(sent, "amount")));
-    }
+    // ── Medical Work: each case type, and why cases failed ──
+    const med = caseKind("hospital");
+    const medRows = fixedRows(typesOf("hospital"), MEDICAL_ROWS, t => t.type, t => CASE_TYPE_LABELS[t.type] || titleCase(t.type));
+    medRows.push(row("Total Treated", ok(med), {rate: med ? [med.success, med.fail] : null, cls: "ah-total", keep: true}));
+    medRows.push(row("Earned", med ? med.amount : 0, {money: true, cls: "ah-total"}));
+    (summary.hospital_fails || []).forEach(f => medRows.push(row("Failed · " + (f.message || "(no message)"), f.n, {cls: "ah-sub"})));
+    html += card("Medical Work", medRows);
 
-    // ── Drug dealing: buys from contacts / the drug house / trade offers, sales to buyers ──
+    // ── Law Work: cases defended by crime ──
+    const law = caseKind("lawyer");
+    html += card("Law Work", kindRowsFromTypes(typesOf("lawyer")).concat([
+      row("Cases Defended", ok(law), {rate: law ? [law.success, law.fail] : null, cls: "ah-total", keep: true}),
+      row("Earned", law ? law.amount : 0, {money: true, cls: "ah-total"}),
+    ]));
+
+    // ── Banking Work: launders for clients vs own money ──
+    const bank = caseKind("banking");
+    const own = typesOf("banking").find(t => t.type === "own"), client = typesOf("banking").find(t => t.type === "client");
+    html += card("Banking Work", [
+      row("Launders for Clients", client ? client.n : 0),
+      row("Own Money Laundered", own ? own.n : 0),
+      row("Total Laundered", bank ? bank.amount : 0, {money: true, cls: "ah-total"}),
+    ]);
+
+    // ── Engineering: each job type ──
+    const eng = caseKind("engineering");
+    html += card("Engineering", kindRowsFromTypes(typesOf("engineering")).concat([
+      row("Total Jobs", ok(eng), {rate: eng ? [eng.success, eng.fail] : null, cls: "ah-total", keep: true}),
+      row("Earned", eng ? eng.amount : 0, {money: true, cls: "ah-total"}),
+    ]));
+
+    // ── Fire Fighter: fires, investigations, inspections, plus fire duties ──
+    const fire = caseKind("fire"), fd = cat("fire_duty");
+    html += card("Fire Fighter", fixedRows(typesOf("fire"), FIRE_ROWS, t => t.type, t => titleCase(t.type)).concat([
+      row("Total Case Work", ok(fire), {rate: fire ? [fire.success, fire.fail] : null, cls: "ah-total", keep: true}),
+      row("Fire Duties", sumOf(fd, "success"), {rate: [sumOf(fd, "success"), sumOf(fd, "fail")]}),
+      row("Earned", fire ? fire.amount : 0, {money: true, cls: "ah-total"}),
+    ]));
+
+    // Any other case work kind the bot logs later.
+    const careerKinds = new Set(["hospital", "lawyer", "banking", "engineering", "fire"]);
+    cw.filter(k => !careerKinds.has(k.kind)).forEach(k => {
+      html += card(titleCase(k.kind || "Case Work"), kindRowsFromTypes(typesOf(k.kind)).concat([
+        row("Total", k.success, {rate: [k.success, k.fail], cls: "ah-total", keep: true}),
+        row("Earned", k.amount, {money: true, cls: "ah-total"}),
+      ]));
+    });
+
+    // ── Drug Dealing ──
     const dBuy = cat("drug_buy"), dSell = cat("drug_sell");
     if (dBuy.length || dSell.length) {
-      const kindLabel = {contact: "From contacts", drug_house: "Drug house", trade_offer: "Trade offers accepted",
-                         middle: "!middle runs", offer: "Offers"};
-      const unitRows = ks => ks.map(k => ({label: kindLabel[k.kind] || k.kind || "–", value: k.units}));
-      let rows = "";
-      if (dBuy.length) {
-        rows += chRow("Drugs Bought", sumOf(dBuy, "units"),
-          {rate: [sumOf(dBuy, "success"), sumOf(dBuy, "fail")], sub: unitRows(dBuy)});
-        rows += chRow("Spent", sumOf(dBuy, "amount"), {money: true});
-      }
-      if (dSell.length) {
-        rows += chRow("Drugs Sold", sumOf(dSell, "units"),
-          {rate: [sumOf(dSell, "success"), sumOf(dSell, "fail")], sub: unitRows(dSell)});
-        rows += chRow("Sales", sumOf(dSell, "amount"), {money: true, cls: "ah-total"});
-      }
-      html += chSection("Drug Dealing", rows, "A sale counts when the buyer accepts the offer.",
-        money(sumOf(dSell, "amount")));
+      const src = {contact: "From contacts", drug_house: "Drug house", trade_offer: "Trade offers accepted",
+                   middle: "!middle runs", offer: "Offers"};
+      const units = (pre, ks) => ks.map(k => row(pre + (src[k.kind] || k.kind || "–"), k.units));
+      html += card("Drug Dealing", [
+        row("Units Bought", sumOf(dBuy, "units"), {rate: [sumOf(dBuy, "success"), sumOf(dBuy, "fail")], cls: "ah-total", keep: true}),
+      ].concat(units("Bought · ", dBuy), [
+        row("Spent", sumOf(dBuy, "amount"), {money: true}),
+        row("Units Sold", sumOf(dSell, "units"), {rate: [sumOf(dSell, "success"), sumOf(dSell, "fail")], cls: "ah-total", keep: true}),
+      ], units("Sold · ", dSell), [
+        row("Sales", sumOf(dSell, "amount"), {money: true, cls: "ah-total"}),
+      ]), "A sale counts when the buyer accepts the offer.");
     }
 
-    // ── Training & Education ──
-    const ct = cat("career_training"), tc = cat("training_centre");
-    const study = kindOf("university", "study"), degree = kindOf("university", "degree");
-    if (ct.length || tc.length || study || degree) {
-      let rows = "";
-      if (ct.length) rows += chRow("Career Training", sumOf(ct, "success"), {sub: subRows(ct)});
-      if (tc.length) rows += chRow("Training Centre", sumOf(tc, "success"), {sub: subRows(tc)});
-      if (study) rows += chRow("University Study", study.success, {rate: [study.success, study.fail]});
-      if (degree) {
-        rows += chRow("Degrees Completed", degree.success,
-          {sub: (summary.degrees || []).map(d => ({label: d, value: 1}))});
-      }
-      html += chSection("Training & Education", rows, "",
-        n(sumOf(ct, "success") + sumOf(tc, "success") + (study ? study.success : 0)));
+    // ── Black Market ──
+    const bmBuy = cat("bm_buy"), bmSell = cat("bm_sell");
+    if (bmBuy.length || bmSell.length) {
+      html += card("Black Market", kindRows(bmBuy, k => "Bought · " + (k || "–"))
+        .concat(kindRows(bmSell, k => "Sold · " + (k || "–")), [
+          row("Spent", Math.abs(sumOf(bmBuy, "amount")), {money: true}),
+          row("Sales", sumOf(bmSell, "amount"), {money: true, cls: "ah-total"}),
+        ]));
     }
 
-    // ── Earn History ──
-    const earns = cat("earn"), queue = cat("earn_queue");
-    const drugs = kindOf("drug_manufacture", "manufacture");
-    if (earns.length || queue.length || drugs) {
-      let rows = "";
-      if (earns.length) {
-        rows += chRow("Manual Earns", sumOf(earns, "success"), {rate: [sumOf(earns, "success"), sumOf(earns, "fail")], sub: subRows(earns, true)});
-        if (sumOf(earns, "amount")) rows += chRow("Earned", sumOf(earns, "amount"), {money: true});
-      }
-      if (queue.length) rows += chRow("Earn Queue Top-ups", sumOf(queue, "success"), {sub: subRows(queue)});
-      if (drugs) rows += chRow("Drug Manufacturing", drugs.success, {rate: [drugs.success, drugs.fail]});
-      html += chSection("Earn History", rows,
-        "Auto earns can't be tracked: the game runs the auto earn queue on its own servers.",
-        n(sumOf(earns, "success")));
+    // ── Business ──
+    const biz = cat("business_collect");
+    if (biz.length) {
+      html += card("Business", [
+        totalRow("Profit Collections", biz),
+        row("Collected", sumOf(biz, "amount"), {money: true, cls: "ah-total"}),
+      ]);
     }
 
     // Anything else the bot records later still shows up.
     const shown = new Set(["gym", "community_service", "dog_train", "consume", "jail", "jail_duty",
                            "agg", "case_work", "earn", "earn_queue", "fire_duty", "career_training",
                            "training_centre", "university", "drug_manufacture", "launder",
-                           "drug_buy", "drug_sell"]);
+                           "drug_buy", "drug_sell", "bm_buy", "bm_sell", "business_collect"]);
     Object.keys(byCat).filter(c => !shown.has(c)).forEach(c => {
-      html += chSection(catLabel(c), byCat[c].map(k => chRow(k.kind || "–", k.success, {rate: [k.success, k.fail]})).join(""));
+      html += card(catLabel(c), kindRows(byCat[c]));
     });
 
-    // Headline totals above the cards.
-    const caseWork = cat("case_work");
-    const made = sumOf(aggs, "amount") + sumOf(caseWork, "amount") + sumOf(earns, "amount");
-    const tiles = [
-      ["Aggs", n(sumOf(aggs, "success"))],
-      ["Case Work", n(sumOf(caseWork, "success"))],
-      ["Manual Earns", n(sumOf(earns, "success"))],
-      ["Money Made", money(made) || "$0"],
-    ];
-    document.getElementById("ah-totals").innerHTML = byKind.length ? tiles.map(([l, v]) =>
-      `<div class="ah-tile"><div class="v">${esc(v)}</div><div class="l">${esc(l)}</div></div>`).join("") : "";
-    box.innerHTML = html || '<div class="ah-empty" style="grid-column:1/-1">No actions recorded yet.</div>';
+    html = `<div class="ch-grid">${html}</div>` + earnHistory(summary, cat, kindOf);
+
+    box.innerHTML = byKind.length ? html : '<div class="ah-empty">No actions recorded yet.</div>';
   }
 
-  function toggleSummaryGroup(tr) {
-    const open = !tr.classList.contains("open");
-    tr.classList.toggle("open", open);
-    if (open) groupOpen.add(tr.dataset.label); else groupOpen.delete(tr.dataset.label);
-    tr.closest("table").querySelectorAll(`tr.ah-sub[data-parent="${tr.dataset.group}"]`)
-      .forEach(r => r.style.display = open ? "" : "none");
+  // Case types (law crimes, engineering jobs) as rows, most done first.
+  function kindRowsFromTypes(types) {
+    return types.slice().sort((a, b) => (b.n || 0) - (a.n || 0))
+      .map(t => row(CASE_TYPE_LABELS[t.type] || titleCase(t.type), t.n, {rate: [t.n, t.fail]}));
+  }
+
+  // Full-width Earn History table: category on the left, earns on the right,
+  // like the game's. Auto earns run on the game's servers, so only manual
+  // earns, earn queue top-ups and drug manufacturing are counted.
+  function earnHistory(summary, cat, kindOf) {
+    const earns = cat("earn"), queue = cat("earn_queue");
+    const drugs = kindOf("drug_manufacture", "manufacture");
+    const groups = summary.earn_groups || {};
+    const title = "Earn History";
+    const hz = hideZeros(title);
+    const jd = cat("jail_duty"), gym = cat("gym").filter(k => k.kind !== "membership");
+    const ct = cat("career_training"), tc = cat("training_centre");
+    const study = kindOf("university", "study"), degree = kindOf("university", "degree");
+    const allZero = !earns.length && !queue.length && !drugs && !jd.length
+      && !cat("jail").some(k => k.kind === "stuffing" || k.kind === "gym") && !gym.length
+      && !ct.length && !tc.length && !study && !degree;
+    if (allZero && hideEmpty()) return "";
+
+    const cats = [["Summary", [
+      {type: "Manual earns", count: sumOf(earns, "success"), summary: true},
+      {type: "Failed", count: sumOf(earns, "fail"), summary: true},
+      {type: "Money earned", count: sumOf(earns, "amount"), money: true, summary: true},
+      {type: "Earn queue top-ups", count: sumOf(queue, "success"), summary: true},
+    ]]];
+    const byGroup = {};
+    earns.slice().sort((a, b) => (b.success || 0) - (a.success || 0)).forEach(k => {
+      const g = groups[k.kind] || "Other";
+      (byGroup[g] = byGroup[g] || []).push({type: k.kind || "–", count: k.success, rate: [k.success, k.fail]});
+    });
+    const order = ["General", "Secret", "Crime", "Hospital", "Funeral", "Jail"];
+    Object.keys(byGroup).sort((a, b) => {
+      const ia = order.indexOf(a), ib = order.indexOf(b);
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
+    }).forEach(g => cats.push([g, byGroup[g]]));
+    if (queue.length) {
+      cats.push(["Queued", queue.slice().sort((a, b) => (b.success || 0) - (a.success || 0))
+        .map(k => ({type: k.kind || "–", count: k.success}))]);
+    }
+    if (drugs) cats.push(["Drugs", [{type: "Drug manufacturing", count: drugs.success, rate: [drugs.success, drugs.fail]}]]);
+    // Jail duties, gym trains and study done by the bot, each type with its success rate.
+    const entries = (ks, label) => ks.slice().sort((a, b) => (b.success || 0) - (a.success || 0))
+      .map(k => ({type: label ? label(k.kind) : (k.kind || "–"), count: k.success, rate: [k.success, k.fail]}));
+    const addCat = (name, list) => {
+      const have = cats.find(c => c[0] === name);
+      if (have) have[1].push(...list); else cats.push([name, list]);
+    };
+    // Jail actions (stuffing, jail gym) sit with the jail duties.
+    const JAIL_ACT = {stuffing: "Stuffing", gym: "Jail gym"};
+    const ja = cat("jail").filter(k => JAIL_ACT[k.kind]);
+    if (jd.length || ja.length) addCat("Jail", entries(ja, k => JAIL_ACT[k]).concat(entries(jd)));
+    const GYM = Object.fromEntries(GYM_ROWS);
+    if (gym.length) addCat("Gym", entries(gym, k => GYM[k] || titleCase(k)));
+    const edu = entries(ct, k => "Career training · " + (k || "–")).concat(entries(tc, k => "Training centre · " + (k || "–")));
+    if (study) edu.push({type: "University study", count: study.success, rate: [study.success, study.fail]});
+    if (degree) edu.push({type: "Degrees completed", count: degree.success});
+    if (edu.length) addCat("Study", edu);
+
+    let rows = "";
+    for (const [name, entries] of cats) {
+      const list = hz ? entries.filter(e => Number(e.count || 0)) : entries;
+      if (!list.length) continue;
+      rows += `<tr><td class="ch-earn-cat">${esc(name)}</td><td class="ch-earn-entries">` + list.map(e => {
+        const rate = e.rate && (e.rate[0] + e.rate[1]) ? Math.round(100 * e.rate[0] / (e.rate[0] + e.rate[1])) : null;
+        return `<div class="ch-earn-entry${e.summary ? " ch-earn-summary" : ""}"><span class="ch-earn-label">${esc(e.type)}</span>` +
+          `<span class="ch-earn-count">${e.money ? esc(money(e.count) || "$0") : n(e.count)}` +
+          `${rate !== null ? ` <span class="ah-earn-rate ${rate >= 75 ? "good" : rate < 40 ? "poor" : ""}">${rate}%</span>` : ""}</span></div>`;
+      }).join("") + `</td></tr>`;
+    }
+    const toggle = `<label class="toggle-label ch-hz-toggle" title="Hide zero values">
+      <input type="checkbox" ${hz ? "checked" : ""} data-title="${title}" onchange="ahToggleHideZeros(this.dataset.title)">
+      <span class="toggle"></span></label>`;
+    return `<div class="ch-section ch-section-full ah-earn-history">
+      <div class="ch-section-head"><span class="ch-section-title">${title}</span>${toggle}</div>
+      ${rows ? `<table class="ch-earn-table">${rows}</table>` : '<p class="ch-empty-note">All values zero</p>'}
+      <div class="ah-sec-note">Auto earns can't be counted: the game runs the auto earn queue on its own servers.</div></div>`;
   }
 
   function table(headers, rows) {
@@ -560,8 +658,9 @@
   window.ahOpenImport = openImport;
   window.ahCloseImport = closeImport;
   window.ahOnCharChange = onCharChange;
+  window.ahToggleHideZeros = toggleHideZeros;
   window.ahToggleSummaryGroup = toggleSummaryGroup;
-  window.ahToggleSection = toggleSection;
+  window.ahToggleHideEmpty = toggleHideEmpty;
   window.ahToggleAllLogs = toggleAllLogs;
   window.ahRunImport = runImport;
   window.ahInit = init;

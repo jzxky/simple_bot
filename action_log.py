@@ -406,23 +406,35 @@ def summary(f: dict) -> dict:
             " COALESCE(SUM(paid_back),0) paid_back"
             f" FROM actions{where} GROUP BY category, kind ORDER BY n DESC", args)]
         and_ = " AND " if where else " WHERE "
-        # Successful case work by type: the hospital/fire/engineering job, the
-        # lawyer case's crime, and for banking whose money it was (own or a client's).
+        # Case work by type: the hospital/fire/engineering job, the lawyer
+        # case's crime, and for banking whose money it was (own or a client's).
+        # n counts successes, fail the failures of that type.
         case_types = {}
         for r in c.execute(
                 "SELECT kind, CASE"
                 "  WHEN kind='banking' THEN CASE WHEN lower(target)=lower(character) THEN 'own' ELSE 'client' END"
                 "  WHEN kind='lawyer' THEN json_extract(detail, '$.crime')"
                 "  ELSE json_extract(detail, '$.job') END t,"
-                f" COUNT(*) n, COALESCE(SUM({_AMOUNT}),0) amount"
-                f" FROM actions{where}{and_}category='case_work' AND result='success'"
+                " SUM(result='success') n, SUM(result='fail') fail,"
+                f" COALESCE(SUM({_AMOUNT}),0) amount"
+                f" FROM actions{where}{and_}category='case_work' AND result IN ('success','fail')"
                 " AND (detail != '' OR kind='banking') GROUP BY kind, t", args):
             # "repair business #12" and "repair business #40" are one type.
             t = re.sub(r"\s*#\d+$", "", str(r["t"] or "")).strip() or "other"
             key = (r["kind"], t)
-            cur = case_types.setdefault(key, {"kind": r["kind"], "type": t, "n": 0, "amount": 0})
-            cur["n"] += r["n"]
+            cur = case_types.setdefault(key, {"kind": r["kind"], "type": t, "n": 0, "fail": 0, "amount": 0})
+            cur["n"] += r["n"] or 0
+            cur["fail"] += r["fail"] or 0
             cur["amount"] += r["amount"]
+        # Community services done: home city vs away, and how many were served
+        # as a sentence.
+        cs = c.execute(
+            "SELECT SUM(json_extract(detail, '$.where')='home') home,"
+            " SUM(json_extract(detail, '$.where')='away') away,"
+            " SUM(json_extract(detail, '$.punishment') IN (1, 'true')) sentence"
+            f" FROM actions{where}{and_}category='community_service' AND result='success'"
+            " AND detail != ''", args).fetchone()
+        cs_split = {k: (cs[k] or 0) if cs else 0 for k in ("home", "away", "sentence")}
         # Why medical work failed: the game's fail messages, most common first.
         hospital_fails = [dict(r) for r in c.execute(
             "SELECT message, COUNT(*) n"
@@ -434,6 +446,7 @@ def summary(f: dict) -> dict:
             " AND result='success' AND target != '' GROUP BY target ORDER BY t", args)]
         return {"by_kind": by_kind,
                 "case_types": sorted(case_types.values(), key=lambda x: -x["n"]),
+                "cs_split": cs_split,
                 "hospital_fails": hospital_fails, "degrees": degrees}
     return _read(run)
 

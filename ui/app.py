@@ -2414,7 +2414,26 @@ def api_actions_table():
 
 @app.route("/api/actions/summary")
 def api_actions_summary():
-    return jsonify(action_log.summary(_action_filters()))
+    data = action_log.summary(_action_filters())
+    # Earn name -> the game's earn category (Secret, Crime, ...) so Bot History
+    # can group earns like the character history Earn History table.
+    groups = {}
+    try:
+        import executor
+        import earn_planner
+        for e in executor._load_earn_catalog():
+            cat_ = e.get("category") or ""
+            if not cat_:
+                continue
+            if e.get("label"):
+                groups[e["label"]] = cat_
+            sv = e.get("schedule_value")
+            if sv and earn_planner.HISTORY_NAME.get(sv):
+                groups[earn_planner.HISTORY_NAME[sv]] = cat_
+    except Exception:
+        pass
+    data["earn_groups"] = groups
+    return jsonify(data)
 
 
 @app.route("/api/actions/characters")
