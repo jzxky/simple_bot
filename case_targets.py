@@ -5,8 +5,8 @@ vehicle repair...) may be done for.
 Modes (the Target dropdown on Earns > Case Work):
   all       — anyone
   friendly  — only players on the Friendly list
-  not_opps  — anyone except players on the Opps list
-  none      — no-one (task off)
+  opps      — only players on the Opps list
+  none      — no-one (task off; legacy, only shown when already saved)
 
 A player is Friendly when they are on War Mode's Friendlies list or in a
 Friendly-type player group; Opps when they are on War Mode's Opps list or in an
@@ -17,11 +17,11 @@ import logging
 
 log = logging.getLogger(__name__)
 
-MODES = ("all", "friendly", "not_opps", "none")
+MODES = ("all", "friendly", "opps", "none")
 
-# Old saved values from before the rename (Whitelist / Not Blacklist).
+# Old saved values from before the rename (Whitelist / Not Blacklist / Not Opps).
 _LEGACY = {"whitelist": "friendly", "whitelist_only": "friendly",
-           "not_blacklist": "not_opps"}
+           "not_blacklist": "all", "not_opps": "all"}
 
 
 def normalize(mode) -> str:
@@ -85,4 +85,4 @@ def allowed(name: str, mode) -> bool:
     rel = relation(name)
     if mode == "friendly":
         return rel == "friendly"
-    return rel != "opps"  # not_opps
+    return rel == "opps"

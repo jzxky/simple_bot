@@ -3759,7 +3759,7 @@ def _upsert_earn_catalog(auto_opts, manual_opts):
         _json.dump(list(by_label.values()), f, indent=2)
 
 
-_CASE_TARGET_LABEL = {"friendly": "Friendly", "not_opps": "Not Opps", "none": "None", "all": "All"}
+_CASE_TARGET_LABEL = {"friendly": "Friendly", "opps": "Opps", "none": "None", "all": "All"}
 _case_skip_seen: set = set()
 
 

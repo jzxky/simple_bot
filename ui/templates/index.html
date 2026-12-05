@@ -631,7 +631,7 @@
                   <td>
                     {% if meta.pvp %}
                     <select class="cw-select" id="cw_{{ task.type }}_target" onchange="autoSave()">
-                      {% for v, l in [('all','All'),('friendly','Friendly'),('not_opps','Not Opps'),('none','None')] %}
+                      {% for v, l in [('all','All'),('friendly','Friendly'),('opps','Opps')] + ([('none','None')] if task.get('target') == 'none' else []) %}
                       <option value="{{ v }}" {% if task.get('target','all') == v %}selected{% endif %}>{{ l }}</option>
                       {% endfor %}
                     </select>
@@ -726,7 +726,7 @@
                   <td>
                     {% if meta.pvp %}
                     <select class="cw-select" id="cw_{{ task.type }}_target" onchange="autoSave()">
-                      {% for v, l in [('all','All'),('friendly','Friendly'),('not_opps','Not Opps'),('none','None')] %}
+                      {% for v, l in [('all','All'),('friendly','Friendly'),('opps','Opps')] + ([('none','None')] if task.get('target') == 'none' else []) %}
                       <option value="{{ v }}" {% if task.get('target','all') == v %}selected{% endif %}>{{ l }}</option>
                       {% endfor %}
                     </select>

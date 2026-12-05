@@ -506,9 +506,9 @@ def load():
 
 def _migrate_case_targets(cfg):
     """Case work Target used to be Whitelist / Not Blacklist; it is now
-    Friendly / Not Opps. Rewrite old saved values in place (saved on the
+    All / Friendly / Opps (Not Blacklist becomes All). Rewrite old saved values in place (saved on the
     next settings save)."""
-    legacy = {"whitelist": "friendly", "not_blacklist": "not_opps"}
+    legacy = {"whitelist": "friendly", "not_blacklist": "all", "not_opps": "all"}
     for career in ("hospital", "engineering"):
         for t in cfg.get("case_work", {}).get(career, {}).get("tasks", []) or []:
             if isinstance(t, dict) and t.get("target") in legacy:
