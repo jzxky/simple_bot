@@ -631,7 +631,7 @@
                   <td>
                     {% if meta.pvp %}
                     <select class="cw-select" id="cw_{{ task.type }}_target" onchange="autoSave()">
-                      {% for v, l in [('all','All'),('whitelist','Whitelist'),('not_blacklist','Not Blacklist'),('none','None')] %}
+                      {% for v, l in [('all','All'),('friendly','Friendly'),('not_opps','Not Opps'),('none','None')] %}
                       <option value="{{ v }}" {% if task.get('target','all') == v %}selected{% endif %}>{{ l }}</option>
                       {% endfor %}
                     </select>
@@ -726,7 +726,7 @@
                   <td>
                     {% if meta.pvp %}
                     <select class="cw-select" id="cw_{{ task.type }}_target" onchange="autoSave()">
-                      {% for v, l in [('all','All'),('whitelist','Whitelist Only'),('not_blacklist','Not Blacklist'),('none','No-one')] %}
+                      {% for v, l in [('all','All'),('friendly','Friendly'),('not_opps','Not Opps'),('none','None')] %}
                       <option value="{{ v }}" {% if task.get('target','all') == v %}selected{% endif %}>{{ l }}</option>
                       {% endfor %}
                     </select>

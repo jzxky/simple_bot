@@ -499,8 +499,20 @@ def load():
     else:
         with open(CONFIG_PATH, "r") as f:
             cfg = json.load(f)
+    _migrate_case_targets(cfg)
     cfg["credentials"] = _load_env()
     return cfg
+
+
+def _migrate_case_targets(cfg):
+    """Case work Target used to be Whitelist / Not Blacklist; it is now
+    Friendly / Not Opps. Rewrite old saved values in place (saved on the
+    next settings save)."""
+    legacy = {"whitelist": "friendly", "not_blacklist": "not_opps"}
+    for career in ("hospital", "engineering"):
+        for t in cfg.get("case_work", {}).get(career, {}).get("tasks", []) or []:
+            if isinstance(t, dict) and t.get("target") in legacy:
+                t["target"] = legacy[t["target"]]
 
 
 def save(cfg):
