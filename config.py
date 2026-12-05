@@ -499,8 +499,28 @@ def load():
     else:
         with open(CONFIG_PATH, "r") as f:
             cfg = json.load(f)
+    _migrate_case_targets(cfg)
     cfg["credentials"] = _load_env()
     return cfg
+
+
+def _migrate_case_targets(cfg):
+    """Case work Target used to be Whitelist / Not Blacklist; it is now
+    All / Friendly / Opps (Not Blacklist becomes All). Rewrite old saved values in place (saved on the
+    next settings save)."""
+    legacy = {"whitelist": "friendly", "not_blacklist": "all", "not_opps": "all"}
+    for career in ("hospital", "engineering"):
+        for t in cfg.get("case_work", {}).get(career, {}).get("tasks", []) or []:
+            if isinstance(t, dict) and t.get("target") in legacy:
+                t["target"] = legacy[t["target"]]
+    # Payback used Whitelist Only / Not Blacklist; now Friendly / Not Opps.
+    pay = {"whitelist_only": "friendly", "not_blacklist": "not_opps"}
+    if cfg.get("payback_mode") in pay:
+        cfg["payback_mode"] = pay[cfg["payback_mode"]]
+    torch = cfg.get("aggravated_crimes", {}).get("torch", {})
+    for k in ("torch_payback_public", "torch_payback_private"):
+        if torch.get(k) in pay:
+            torch[k] = pay[torch[k]]
 
 
 def save(cfg):

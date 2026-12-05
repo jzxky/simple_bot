@@ -1087,30 +1087,6 @@ def set_sync_meta(key: str, value: str):
             con.close()
 
 
-# ---------------------------------------------------------------------------
-# Permission helper — individual assignment takes precedence over group
-# ---------------------------------------------------------------------------
-
-def is_allowed(username: str, context: str, target_mode: str) -> bool:
-    if target_mode == "none":
-        return False
-    if target_mode == "all":
-        return True
-
-    individual = get_assignment(username, context)
-    if individual:
-        assignment = individual
-    else:
-        group_name = get_player_group(username)
-        assignment = get_group_assignment(group_name, context) if group_name else ""
-
-    if target_mode == "whitelist":
-        return assignment == "whitelist"
-    if target_mode == "not_blacklist":
-        return assignment != "blacklist"
-    return True
-
-
 def toggle_monitoring(username: str, on: bool):
     with _lock:
         con = _conn()

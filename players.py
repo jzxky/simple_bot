@@ -160,10 +160,6 @@ def _download_player_images(pic_urls: list):
 
 # Thin wrappers — delegate to player_db
 
-def set_assignment(username: str, context: str, value: str):
-    _db.set_assignment(username, context, value)
-
-
 def set_player_group(username: str, group_name: str):
     _db.set_player_group(username, group_name)
 
@@ -183,20 +179,6 @@ def update_group_color(name: str, color: str):
 def get_list(context: str) -> dict:
     store = load()
     return store["lists"].get(context, {})
-
-
-def is_allowed(username: str, context: str, target_mode: str) -> bool:
-    return _db.is_allowed(username, context, target_mode)
-
-
-def group_mass_assign(group_name: str, context: str, assignment: str) -> int:
-    players_list = _db.get_all_players()
-    count = 0
-    for p in players_list:
-        if p["group_name"] == group_name:
-            _db.set_assignment(p["username"], context, assignment)
-            count += 1
-    return count
 
 
 # ---------------------------------------------------------------------------

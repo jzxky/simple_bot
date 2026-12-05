@@ -3759,6 +3759,21 @@ def _upsert_earn_catalog(auto_opts, manual_opts):
         _json.dump(list(by_label.values()), f, indent=2)
 
 
+_CASE_TARGET_LABEL = {"friendly": "Friendly", "opps": "Opps", "none": "None", "all": "All"}
+_case_skip_seen: set = set()
+
+
+def _case_skip_logged_once(key) -> bool:
+    """True the first time a (career, player, mode) skip is seen, so a target
+    the filter refuses is logged once rather than on every poll."""
+    if key in _case_skip_seen:
+        return False
+    if len(_case_skip_seen) > 500:
+        _case_skip_seen.clear()
+    _case_skip_seen.add(key)
+    return True
+
+
 def handle_check_hospital_cases(action: Action, state: GameState):
     tasks = action.params.get("tasks", [])
     # Build priority-ordered list of enabled task types (skip target=none)
@@ -3781,7 +3796,11 @@ def handle_check_hospital_cases(action: Action, state: GameState):
         return
 
     # Parse each patient row: extract injury text and surgery/dna link
-    available = {}  # task_type -> (label, url)
+    import case_targets
+    targets = {t["type"]: case_targets.normalize(t.get("target", "all"))
+               for t in tasks if "target" in t}
+    available = {}  # task_type -> (label, url, patient) of the first allowed patient
+    skipped = []    # (patient, task_type) refused by the target filter
     rows = table.find_all("tr")
     for row in rows:
         cells = row.find_all("td", class_="display_border")
@@ -3797,6 +3816,10 @@ def handle_check_hospital_cases(action: Action, state: GameState):
         task_type = _hospital_injury_to_type(injury)
         link = row.find("a", href=lambda h: h and ("display=surgery" in h or "display=dna" in h))
         if link and task_type not in available:
+            mode = targets.get(task_type, "all")
+            if not case_targets.allowed(patient_name, mode):
+                skipped.append((patient_name, mode))
+                continue
             href = link["href"]
             if not href.startswith("http"):
                 href = _u("/localcity/") + href
@@ -3817,6 +3840,11 @@ def handle_check_hospital_cases(action: Action, state: GameState):
                 state.add_log(f"Hospital: found {len(dna_rows)} DNA sample(s) — snapshotting for investigation.")
                 _save_casework_snapshot("dna_samples", page_html)
 
+    for patient_name, mode in skipped:
+        if _case_skip_logged_once(("hospital", patient_name.lower(), mode)):
+            state.add_log(f"Hospital: skipping {patient_name} — not allowed by target "
+                          f"'{_CASE_TARGET_LABEL.get(mode, mode)}'.")
+
     if not available:
         return
 
@@ -3827,8 +3855,10 @@ def handle_check_hospital_cases(action: Action, state: GameState):
             if task_type in available:
                 chosen = available[task_type]
                 break
-    if not chosen:
+    if not chosen and not tasks:
         chosen = next(iter(available.values()))
+    if not chosen:
+        return
 
     label, url, patient = chosen
     state.add_log(f"Hospital case work: {label}.")
@@ -7506,14 +7536,13 @@ def handle_check_engineering_cases(action: Action, state: GameState):
         return BeautifulSoup(combined, "html.parser")
 
     def _target_ok(username, task_type):
-        cfg = task_cfg.get(task_type, {})
-        target = cfg.get("target", "all")
-        if target == "all":
+        import case_targets
+        mode = case_targets.normalize(task_cfg.get(task_type, {}).get("target", "all"))
+        if case_targets.allowed(username, mode):
             return True
-        if target == "whitelist":
-            return username in (state.whitelist or [])
-        if target == "not_blacklist":
-            return username not in (state.blacklist or [])
+        if _case_skip_logged_once(("engineering", username.lower(), mode)):
+                state.add_log(f"Engineering: skipping '{username}' — not allowed by target "
+                          f"'{_CASE_TARGET_LABEL.get(mode, mode)}'.")
         return False
 
     # Try each type in priority order

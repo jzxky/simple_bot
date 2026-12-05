@@ -503,16 +503,17 @@ def _fetch_jail_inmates() -> dict:
 def _should_payback(target: str, c: dict, mode: str = None) -> bool:
     if mode is None:
         mode = c.get("payback_mode", "nobody")
+    mode = {"whitelist_only": "friendly", "not_blacklist": "not_opps"}.get(mode, mode)
     if mode == "nobody":
         return False
     if mode == "everyone":
         return True
-    import players as _pl
-    assignment = _pl.load()["lists"].get("agg_crimes", {}).get(target, "")
-    if mode == "whitelist_only":
-        return assignment == "whitelist"
-    if mode == "not_blacklist":
-        return assignment != "blacklist"
+    import case_targets
+    rel = case_targets.relation(target)
+    if mode == "friendly":
+        return rel == "friendly"
+    if mode == "not_opps":
+        return rel != "opps"
     return False
 
 
