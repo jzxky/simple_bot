@@ -114,7 +114,7 @@ def require_pin():
     # Hub users were already signed in and approved on the hub; the local PIN
     # doesn't apply to them, the optional remote password does.
     if _is_remote():
-        if not cfg.get_remote_password() or request.endpoint in ("remote_login", "static"):
+        if not cfg.get_remote_password() or request.endpoint in ("remote_login", "static", "pwa_manifest"):
             return
         if remote_control.is_unlocked(_remote_unlock_key()):
             return
@@ -123,13 +123,38 @@ def require_pin():
         return redirect(url_for("remote_login"))
     if not cfg.get_pin_required():
         return
-    if request.endpoint in ("login", "static"):
+    if request.endpoint in ("login", "static", "pwa_manifest", "pwa_service_worker"):
         return
     if request.path == "/war" or request.path.startswith("/api/war/"):
         if cfg.load().get("war_mode", {}).get("skip_pin", False):
             return
     if not session.get("authenticated"):
         return redirect(url_for("login"))
+
+
+@app.context_processor
+def _pwa_context():
+    return {"pwa_remote": _is_remote()}
+
+
+# Installable app (PWA). The manifest and service worker are served from the
+# site root so the app's scope covers every page. Browsers fetch them without
+# the PIN cookie, so they skip the PIN check (neither holds any data).
+@app.route("/manifest.webmanifest")
+def pwa_manifest():
+    r = app.send_static_file("manifest.webmanifest")
+    r.headers["Content-Type"] = "application/manifest+json"
+    r.headers["Cache-Control"] = "no-cache"
+    return r
+
+
+@app.route("/sw.js")
+def pwa_service_worker():
+    r = app.send_static_file("sw.js")
+    r.headers["Content-Type"] = "application/javascript"
+    r.headers["Cache-Control"] = "no-cache"
+    r.headers["Service-Worker-Allowed"] = "/"
+    return r
 
 
 @app.route("/login", methods=["GET", "POST"])
