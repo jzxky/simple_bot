@@ -1896,6 +1896,8 @@ input.input-unsaved { color: var(--red) !important; }
 
 /* Eliminate 300ms tap delay on all interactive elements */
 button, [onclick] { touch-action: manipulation; }
+/* No double-tap zoom anywhere (pinch is blocked in pwa.js / the viewport tag). */
+html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 
 /* Responsive tab label — short on mobile, full on desktop */
 .tab-label-short { display: none; }
@@ -2056,6 +2058,8 @@ button, [onclick] { touch-action: manipulation; }
   border: 1px solid var(--border);
   border-radius: var(--radius);
   overflow-x: auto;
+  overflow-y: hidden;          /* sideways only, never up and down */
+  overscroll-behavior-x: contain;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
   position: sticky;
