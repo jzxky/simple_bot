@@ -592,6 +592,14 @@
             </label>
           </label>
           <hr class="stat-divider">
+          <div class="cw-check-target">
+            <div class="cw-check-row">
+              <input type="text" id="cw-check-name" placeholder="Check target: player name" autocomplete="off"
+                onkeydown="if(event.key==='Enter'){cwCheckTarget();event.preventDefault()}">
+              <button type="button" class="btn btn-sm" onclick="cwCheckTarget()">Check</button>
+            </div>
+            <div id="cw-check-result"></div>
+          </div>
           <p id="cw-none" class="placeholder" style="display:none">No case work available for this occupation.</p>
 
           <!-- Hospital -->

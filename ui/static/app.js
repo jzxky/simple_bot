@@ -7302,3 +7302,37 @@ function commsHideToAc() {
   if (ac) ac.hidden = true;
   _commsToAcIdx = -1;
 }
+
+
+// ── Case Work: Check target ─────────────────────────────────────────────────
+// Shows whether a player counts as Friendly / Opps (War Mode lists, group
+// type) and which case work and payback settings would act on them.
+function cwCheckTarget() {
+  const input = document.getElementById("cw-check-name");
+  const out = document.getElementById("cw-check-result");
+  const name = (input && input.value || "").trim();
+  if (!out) return;
+  if (!name) { out.innerHTML = ""; return; }
+  out.innerHTML = '<span class="cw-check-muted">Checking…</span>';
+  fetch("/api/case_work/check_target?name=" + encodeURIComponent(name))
+    .then(r => r.json())
+    .then(d => {
+      const rel = d.relation === "friendly" ? '<span class="cw-check-pill cw-check-friendly">Friendly</span>'
+                : d.relation === "opps"     ? '<span class="cw-check-pill cw-check-opps">Opps</span>'
+                :                              '<span class="cw-check-pill">Neither</span>';
+      const why = (d.reasons || []).length ? escHtml(d.reasons.join(" · "))
+                : "Not on the War Mode lists and not in a Friendly or Enemy group";
+      const row = (yes, no) => r => `<tr><td>${escHtml(r.task)}</td><td class="cw-check-muted cw-check-set">${escHtml(r.setting)}</td>
+        <td class="${r.allowed ? "cw-check-yes" : "cw-check-no"}">${r.allowed ? "✓ " + yes : "✕ " + no}</td></tr>`;
+      const head = t => `<tr><th colspan="3">${t}</th></tr>`;
+      const cw = (d.case_work || []).map(row("Does the job", "Skips"));
+      const pb = (d.payback || []).map(row("Pays back", "No payback"));
+      const rows = (cw.length ? head("Case work") + cw.join("") : "") + head("Payback") + pb.join("");
+      out.innerHTML = `
+        <div class="cw-check-head"><b>${escHtml(d.name)}</b> ${rel}
+          ${d.in_db ? "" : '<span class="cw-check-muted">(not in the player database)</span>'}</div>
+        <div class="cw-check-muted cw-check-why">${why}</div>
+        <table class="cw-check-table"><tbody>${rows}</tbody></table>`;
+    })
+    .catch(() => { out.innerHTML = '<span class="cw-check-no">Check failed.</span>'; });
+}
