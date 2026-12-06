@@ -22,6 +22,7 @@ import notifications_store
 import remote_control
 import event_consumables as _ec_mod
 from tasks import hospital as _hospital
+from tasks import journal as _journal
 from state import is_gangster as _is_gangster
 import pathlib
 
@@ -1215,6 +1216,7 @@ def status():
         "vehicle_health": s.vehicle_health,
         "char_history_updated_at": s.char_history_updated_at,
         "hospital_release_at": s.hospital_release_at,
+        "blind_eyes": _journal.active_blind_eyes(s),
         "sex_change_available_at": _hospital.load_hospital_state().get("sex_change_available_at"),
         "sex_change_cooldown_secs": _hospital.sex_change_cooldown_secs(s),
         "respect_pct": _get_respect_data().get("respect_pct"),
