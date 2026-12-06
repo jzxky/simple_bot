@@ -709,6 +709,14 @@ def _apply_payload(c: dict, data: dict) -> dict:
     c["case_work"]["law"]["auto_weed"] = data.get("law_auto_weed", False)
     c["case_work"]["law"]["weed_queue_threshold"] = int(data.get("law_weed_queue_threshold", 1) or 1)
     c["case_work"]["law"]["prioritize_friendly"] = data.get("law_prioritize_friendly", False)
+    if isinstance(data.get("law_priority_targets"), list):
+        seen, targets = set(), []
+        for n in data["law_priority_targets"]:
+            n = str(n or "").strip()
+            if n and n.lower() not in seen:
+                seen.add(n.lower())
+                targets.append(n)
+        c["case_work"]["law"]["priority_targets"] = targets
     c["case_work"]["law"]["travel_guard"] = data.get("law_travel_guard", False)
     c["case_work"]["law"]["auto_travel"] = data.get("law_auto_travel", False)
     if data.get("engineering_tasks"):

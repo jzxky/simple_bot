@@ -782,6 +782,25 @@
                 onchange="autoSave()"><span class="toggle"></span></label>
               <span>Prioritize Friendly Groups</span>
             </div>
+            <div style="margin-bottom:8px">
+              <span>Priority Targets</span>
+              <span style="font-size:0.8rem;color:var(--muted)">(their cases are defended first)</span>
+              <div style="display:flex;gap:6px;align-items:center;margin-top:4px;flex-wrap:wrap">
+                <input type="text" id="law_priority_name" list="law-priority-players" placeholder="Player name"
+                  autocomplete="off" style="width:180px"
+                  onkeydown="if(event.key==='Enter'){event.preventDefault();addLawPriorityTarget();}">
+                <datalist id="law-priority-players"></datalist>
+                <button type="button" class="action-btn" onclick="addLawPriorityTarget()">Add</button>
+              </div>
+              <table id="law_priority_list" style="margin-top:6px;border-collapse:collapse;width:auto">
+                {% for name in config.get('case_work', {}).get('law', {}).get('priority_targets', []) %}
+                <tr class="law-priority-item" data-name="{{ name }}">
+                  <td style="padding:3px 12px 3px 0">{{ name }}</td>
+                  <td style="padding:3px 0"><button type="button" class="btn-danger-sm" onclick="removeLawPriorityTarget(this)" style="font-size:0.75rem;padding:1px 6px">✕</button></td>
+                </tr>
+                {% endfor %}
+              </table>
+            </div>
             <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
               <label class="toggle-label"><input type="checkbox" id="law_travel_guard"
                 {% if config.get('case_work', {}).get('law', {}).get('travel_guard') %}checked{% endif %}

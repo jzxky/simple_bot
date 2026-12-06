@@ -1747,6 +1747,38 @@ def _lawyer_blacklist_add(case_id: str):
         _cfg.save(cfg)
 
 
+def _lawyer_priority_names(law_cfg: dict) -> set:
+    return {str(n).strip().lower() for n in law_cfg.get("priority_targets", []) or [] if str(n).strip()}
+
+
+def _lawyer_sort_cases(defendable: list, law_cfg: dict):
+    """Order cases in place: Priority Targets first, then (when Prioritize
+    Friendly Groups is on) friendly players, then everyone else. The sort is
+    stable, so the page's own order is kept within each tier."""
+    priority = _lawyer_priority_names(law_cfg)
+    friendly_first = law_cfg.get("prioritize_friendly", False)
+    if not priority and not friendly_first:
+        return
+
+    def _rank(cs):
+        suspect = (cs.get("suspect") or "").strip()
+        if suspect.lower() in priority:
+            return 0
+        if friendly_first and _is_friendly_player(suspect):
+            return 1
+        return 2
+
+    defendable.sort(key=_rank)
+
+
+def _lawyer_log_priority(defendable: list, law_cfg: dict, state):
+    priority = _lawyer_priority_names(law_cfg)
+    hits = [cs for cs in defendable if (cs.get("suspect") or "").strip().lower() in priority]
+    if hits:
+        names = ", ".join(sorted({cs["suspect"] for cs in hits}))
+        state.add_log(f"Lawyer: {len(hits)} priority target case(s) ({names}) defended first.")
+
+
 def _lawyer_defend_one(defendable, state):
     blacklisted = _lawyer_blacklisted_ids()
     for target in defendable:
@@ -1829,7 +1861,6 @@ def handle_check_lawyer_cases(action: Action, state: GameState):
 
     c = _cfg.load()
     law_cfg = c.get("case_work", {}).get("law", {})
-    prioritize_friendly = law_cfg.get("prioritize_friendly", False)
 
     if not defendable:
         best_city = _lawyer_best_travel_city(cases_by_city, state.current_city)
@@ -1846,8 +1877,8 @@ def handle_check_lawyer_cases(action: Action, state: GameState):
     summary_parts = [f"{city}: {count}" for city, count in cases_by_city.items()]
     state.add_log(f"Lawyer: {total} case(s) [{', '.join(summary_parts)}] — {len(defendable)} cases to defend.")
 
-    if prioritize_friendly:
-        defendable.sort(key=lambda cs: (0 if _is_friendly_player(cs["suspect"]) else 1))
+    _lawyer_sort_cases(defendable, law_cfg)
+    _lawyer_log_priority(defendable, law_cfg, state)
 
     defended = 0
     if _lawyer_defend_one(defendable, state):
@@ -1894,8 +1925,7 @@ def handle_check_lawyer_cases(action: Action, state: GameState):
             parsed = _lawyer_reparse(state)
             local_defendable = [c for c in parsed["defendable"] if c["id"] not in _lawyer_blacklisted_ids()]
 
-            if prioritize_friendly:
-                local_defendable.sort(key=lambda cs: (0 if _is_friendly_player(cs["suspect"]) else 1))
+            _lawyer_sort_cases(local_defendable, law_cfg)
 
             if not local_defendable:
                 state.add_log("Lawyer auto-weed: no cases remaining after consume.")
