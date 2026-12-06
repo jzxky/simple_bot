@@ -3780,33 +3780,87 @@ function _getLaunderContacts() {
 
 // ── Lawyer priority targets ──────────────────────────────────────────────────
 
-function populateLawPriorityPlayers() {
-  const dl = document.getElementById("law-priority-players");
-  if (!dl || !_plData) return;
-  const existing = new Set(_getLawPriorityTargets().map(n => n.toLowerCase()));
-  dl.innerHTML = "";
-  _plData
-    .filter(p => p.username && !existing.has(p.username.toLowerCase()))
-    .map(p => p.username)
-    .sort((a, b) => a.localeCompare(b))
-    .forEach(name => {
-      const opt = document.createElement("option");
-      opt.value = name;
-      dl.appendChild(opt);
-    });
+// Name box autocompletes over living players, like the Sell dialog's buyer.
+let _lawPriAcIdx = -1;
+
+function _lawPriHits() {
+  const v = document.getElementById("law_priority_name").value.trim().toLowerCase();
+  if (!v) return [];
+  const have = new Set(_getLawPriorityTargets().map(n => n.toLowerCase()));
+  return _sellPlayers.filter(p => p.username.toLowerCase().startsWith(v) && !have.has(p.username.toLowerCase())).slice(0, 8);
+}
+
+function _lawPriMatch() {
+  const v = document.getElementById("law_priority_name").value.trim().toLowerCase();
+  return v ? _sellPlayers.find(p => p.username.toLowerCase() === v) || null : null;
+}
+
+function _lawPriValidate() {
+  const el = document.getElementById("law_priority_name");
+  const ok = !!_lawPriMatch();
+  el.classList.toggle("input-good", ok);
+  el.classList.toggle("input-bad", !!el.value.trim() && !ok && _sellPlayers.length > 0);
+  return ok;
+}
+
+function _renderLawPriAc() {
+  const ac = document.getElementById("law_priority_ac");
+  const v = document.getElementById("law_priority_name").value.trim().toLowerCase();
+  const hits = _lawPriHits();
+  if (!hits.length || (hits.length === 1 && hits[0].username.toLowerCase() === v)) { ac.hidden = true; _lawPriAcIdx = -1; return; }
+  if (_lawPriAcIdx >= hits.length) _lawPriAcIdx = hits.length - 1;
+  ac.innerHTML = hits.map((p, i) =>
+    `<div class="sell-ac-item${i === _lawPriAcIdx ? " sel" : ""}" data-name="${escHtml(p.username)}" onmousedown="event.preventDefault();lawPriPick(this.dataset.name)">` +
+    `<span>${escHtml(p.username)}</span><small>${escHtml([p.rank, p.homecity].filter(Boolean).join(" · "))}</small></div>`
+  ).join("");
+  ac.hidden = false;
+}
+
+function lawPriInput() {
+  _lawPriAcIdx = -1; _renderLawPriAc(); _lawPriValidate();
+  _setSellHint("law_priority_hint", "", "");
+  _loadSellPlayers().then(() => {
+    if (document.activeElement && document.activeElement.id === "law_priority_name") _renderLawPriAc();
+    _lawPriValidate();
+  });
+}
+
+function lawPriPick(name) {
+  document.getElementById("law_priority_name").value = name;
+  lawPriHideAc();
+  addLawPriorityTarget();
+}
+
+function lawPriKey(e) {
+  const ac = document.getElementById("law_priority_ac");
+  const items = ac.hidden ? [] : ac.querySelectorAll(".sell-ac-item");
+  if (items.length && e.key === "ArrowDown") { _lawPriAcIdx = (_lawPriAcIdx + 1) % items.length; _renderLawPriAc(); e.preventDefault(); }
+  else if (items.length && e.key === "ArrowUp") { _lawPriAcIdx = (_lawPriAcIdx - 1 + items.length) % items.length; _renderLawPriAc(); e.preventDefault(); }
+  else if (items.length && (e.key === "Enter" || e.key === "Tab") && _lawPriAcIdx >= 0) { lawPriPick(items[_lawPriAcIdx].dataset.name); e.preventDefault(); }
+  else if (e.key === "Escape") { lawPriHideAc(); }
+  else if (e.key === "Enter") { addLawPriorityTarget(); e.preventDefault(); }
+}
+
+function lawPriHideAc() {
+  const ac = document.getElementById("law_priority_ac");
+  if (ac) ac.hidden = true;
+  _lawPriAcIdx = -1;
 }
 
 function addLawPriorityTarget() {
   const inp = document.getElementById("law_priority_name");
   if (!inp) return;
-  let name = inp.value.trim();
-  if (!name) return;
-  // Use the player database's spelling when the name is known.
-  const known = (_plData || []).find(p => (p.username || "").toLowerCase() === name.toLowerCase());
-  if (known) name = known.username;
+  const raw = inp.value.trim();
+  if (!raw) return _setSellHint("law_priority_hint", "Enter a player name.", "bad");
+  const match = _lawPriMatch();
+  if (_sellPlayers.length && !match)
+    return _setSellHint("law_priority_hint", `Not a living player in the player database: ${raw}. Pick from the suggestions.`, "bad");
+  const name = match ? match.username : raw;
+  inp.value = "";
+  inp.classList.remove("input-good", "input-bad");
+  lawPriHideAc();
   if (_getLawPriorityTargets().some(n => n.toLowerCase() === name.toLowerCase())) {
-    inp.value = "";
-    return;
+    return _setSellHint("law_priority_hint", `${name} is already a priority target.`, "");
   }
   const list = document.getElementById("law_priority_list");
   const tr = document.createElement("tr");
@@ -3820,15 +3874,13 @@ function addLawPriorityTarget() {
   td2.innerHTML = '<button type="button" class="btn-danger-sm" onclick="removeLawPriorityTarget(this)" style="font-size:0.75rem;padding:1px 6px">✕</button>';
   tr.append(td1, td2);
   list.appendChild(tr);
-  inp.value = "";
-  populateLawPriorityPlayers();
+  _setSellHint("law_priority_hint", "", "");
   autoSave();
 }
 
 function removeLawPriorityTarget(btn) {
   const item = btn.closest(".law-priority-item");
   if (item) item.remove();
-  populateLawPriorityPlayers();
   autoSave();
 }
 
@@ -5778,7 +5830,6 @@ function loadPlayers() {
       // Keep the auto-jail partner list current with the player DB.
       loadAutoJailPartners();
       populateLaunderContactSelect();
-      populateLawPriorityPlayers();
     })
     .catch(() => {});
 }
