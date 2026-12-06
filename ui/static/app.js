@@ -2836,7 +2836,7 @@ function pollStatus() {
         const rPct = typeof _respectPct === "string" ? parseInt(_respectPct) : _respectPct;
         _applyProgress(document.getElementById("stat-respect-bg"), document.getElementById("stat-respect-pct"), isNaN(rPct) ? null : rPct);
       }
-      updateTimers(d.timers || {}, d.server_time, d.agg_pro_active, d.in_jail ? d.jail_release_secs : null, d.flight_departs_at || null, d.hospital_release_at || null);
+      updateTimers(d.timers || {}, d.server_time, d.agg_pro_active, d.in_jail ? d.jail_release_secs : null, d.flight_departs_at || null, d.hospital_release_at || null, d.blind_eyes || []);
       if (document.getElementById("city-airport")?.classList.contains("active")) apRender(d.airport_task);
       // On login (transition to logged_in), refresh the auto-jail partner list
       // now that own occupation/home city are known.
@@ -3211,6 +3211,8 @@ let _energyThreshold = null;
 let _jailReleaseEndMs = null;
 let _flightDepartsAtMs = null;
 let _hospitalReleaseAtMs = null;
+// Blind eye cities: [{city, endMs}] (endMs null when server time is unknown)
+let _blindEyes = [];
 
 // Bot state flags for status chips and state panel
 let _botState = {
@@ -3220,8 +3222,15 @@ let _botState = {
   online_players: new Set(), local_players: new Set(), jail_players: new Set(),
 };
 
-function updateTimers(timers, serverTimeStr, aggProActive, jailReleaseSecs, flightDepartsAt, hospitalReleaseAt) {
+function updateTimers(timers, serverTimeStr, aggProActive, jailReleaseSecs, flightDepartsAt, hospitalReleaseAt, blindEyes) {
   _aggProActive = aggProActive;
+
+  // Blind eye cities — re-anchor on every poll from the remaining seconds
+  const pollNow = Date.now();
+  _blindEyes = (blindEyes || []).map(b => ({
+    city: b.city,
+    endMs: b.secs == null ? null : pollNow + b.secs * 1000,
+  }));
 
   // Jail release timer — re-anchor on every poll since it's a raw seconds value
   if (jailReleaseSecs != null && jailReleaseSecs > 0) {
@@ -3287,7 +3296,7 @@ function updateTimers(timers, serverTimeStr, aggProActive, jailReleaseSecs, flig
   }
 
   _renderTimers();
-  if ((Object.keys(_activeTimers).length > 0 || _jailReleaseEndMs != null || _flightDepartsAtMs != null || _hospitalReleaseAtMs != null) && !_timerInterval) {
+  if ((Object.keys(_activeTimers).length > 0 || _jailReleaseEndMs != null || _flightDepartsAtMs != null || _hospitalReleaseAtMs != null || _blindEyes.length > 0) && !_timerInterval) {
     _timerInterval = setInterval(_tickTimers, 1000);
   }
 }
@@ -3316,7 +3325,8 @@ function _tickTimers() {
   _updateCharPills();
   // Keep interval running as long as there are countdown timers, AggPro, jail release, flight, or hospital
   const countdownKeys = Object.keys(_activeTimers).filter(k => k !== "aggpro");
-  if (countdownKeys.length === 0 && !_aggProActive && _jailReleaseEndMs == null && _flightDepartsAtMs == null && _hospitalReleaseAtMs == null) {
+  _blindEyes = _blindEyes.filter(b => b.endMs == null || b.endMs > Date.now());
+  if (countdownKeys.length === 0 && !_aggProActive && _jailReleaseEndMs == null && _flightDepartsAtMs == null && _hospitalReleaseAtMs == null && _blindEyes.length === 0) {
     clearInterval(_timerInterval);
     _timerInterval = null;
   }
@@ -3353,6 +3363,19 @@ function _renderTimers() {
     const val = _aggProActive ? "Active" : "None";
     const cls = _aggProActive ? "stat-timer-value" : "";
     tiles.push(`<div class="stat-item"><span class="stat-label">AggPro</span><span class="stat-value ${cls}">${val}</span></div>`);
+  }
+
+  // Blind eye cities (12h no-heat entry), soonest to expire first
+  const liveEyes = _blindEyes.filter(b => b.endMs == null || b.endMs > now);
+  if (liveEyes.length) {
+    const parts = liveEyes.map(b => {
+      if (b.endMs == null) return escHtml(b.city);
+      const secs = Math.floor((b.endMs - now) / 1000);
+      const h = Math.floor(secs / 3600), m = Math.floor((secs % 3600) / 60);
+      const left = h > 0 ? `${h}h ${String(m).padStart(2,"0")}m` : `${m}m ${String(secs % 60).padStart(2,"0")}s`;
+      return `${escHtml(b.city)} <span class="stat-timer-value">${left}</span>`;
+    });
+    tiles.push(`<div class="stat-item stat-item-timer" title="Cities where you can enter without heat"><span class="stat-label">Blind eye</span><span class="stat-value">${parts.join("<br>")}</span></div>`);
   }
 
   // Other active countdown timers

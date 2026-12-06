@@ -218,6 +218,8 @@ def dispatch_journal_action(entry: dict, state: GameState):
     if entry.get("title") == "Drug Smuggle":
         if "turn a blind eye on your customs duty" in entry.get("text", "").lower():
             _handle_drug_smuggle(entry, state)
+        elif "turned a blind eye for you in" in entry.get("text", "").lower():
+            record_blind_eye(entry, state)
     if entry.get("title") == "Illness":
         if _FLU_TEXT in entry.get("text", "").lower():
             if _illness_queue is not None:
@@ -258,6 +260,89 @@ def _handle_drug_smuggle(entry: dict, state: GameState):
         _journal_action_queue.put({"url": accept_url, "entry_id": entry_id, "action_type": "accept"})
     cfg.blind_eye_queue_add(gangster_name)
     state.add_log(f"Drug Smuggle (#{entry_id}): accepting bribe from {gangster_name}, added to blind eye queue.")
+
+
+# ---------------------------------------------------------------------------
+# Blind eye cities ("X has turned a blind eye for you in <City>!")
+# ---------------------------------------------------------------------------
+
+BLIND_EYE_HOURS = 12
+_BLIND_EYE_CITY_RE = re.compile(r"turned a blind eye for you in (.+?)\s*!", re.IGNORECASE)
+
+
+def _load_blind_eyes() -> dict:
+    """{city: expires_at (server time, SERVER_TIME_FMT)} from config."""
+    import config as cfg
+    return dict(cfg.load().get("blind_eye_cities", {}) or {})
+
+
+def _blind_eye_expired(raw: str, now) -> bool:
+    from datetime import datetime
+    from state import SERVER_TIME_FMT
+    try:
+        return datetime.strptime(raw, SERVER_TIME_FMT) <= now
+    except (TypeError, ValueError):
+        return True
+
+
+def record_blind_eye(entry: dict, state: GameState):
+    """Start a 12h no-heat window for the city named in the journal, timed
+    from the journal's own timestamp."""
+    from datetime import datetime, timedelta
+    import config as cfg
+    from state import SERVER_TIME_FMT
+    text = entry.get("text", "")
+    m = _BLIND_EYE_CITY_RE.search(text)
+    city = m.group(1).strip() if m else ""
+    if not city:
+        state.add_log(f"Blind eye: couldn't read the city from journal: {text[:120]}")
+        return
+    try:
+        started = datetime.strptime(entry.get("time", "").strip(), SERVER_TIME_FMT)
+    except ValueError:
+        started = state._estimated_server_time()
+    if started is None:
+        state.add_log(f"Blind eye in {city}: couldn't read the journal time.")
+        return
+    expires = started + timedelta(hours=BLIND_EYE_HOURS)
+    now = state._estimated_server_time() or started
+    if expires <= now:
+        return  # old journal, window already over
+    c = cfg.load()
+    cities = dict(c.get("blind_eye_cities", {}) or {})
+    prev = cities.get(city)
+    if prev:
+        try:
+            if datetime.strptime(prev, SERVER_TIME_FMT) >= expires:
+                return
+        except ValueError:
+            pass
+    cities[city] = expires.strftime(SERVER_TIME_FMT)
+    for k in [k for k, v in cities.items() if _blind_eye_expired(v, now)]:
+        cities.pop(k)
+    c["blind_eye_cities"] = cities
+    cfg.save(c)
+    state.add_log(f"Blind eye active in {city} until {cities[city]} (server time).")
+
+
+def active_blind_eyes(state: GameState) -> list[dict]:
+    """Cities with a live blind eye: [{city, secs, expires_at}], soonest first.
+    secs is None when server time isn't known yet."""
+    from datetime import datetime
+    from state import SERVER_TIME_FMT
+    now = state._estimated_server_time()
+    out = []
+    for city, raw in _load_blind_eyes().items():
+        try:
+            expires = datetime.strptime(raw, SERVER_TIME_FMT)
+        except (TypeError, ValueError):
+            continue
+        secs = None if now is None else int((expires - now).total_seconds())
+        if secs is not None and secs <= 0:
+            continue
+        out.append((expires, {"city": city, "secs": secs, "expires_at": raw}))
+    out.sort(key=lambda t: t[0])
+    return [d for _, d in out]
 
 
 # ---------------------------------------------------------------------------
