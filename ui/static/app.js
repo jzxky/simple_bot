@@ -546,6 +546,7 @@ function _buildPayload() {
     law_auto_weed: (document.getElementById("law_auto_weed")||{checked:false}).checked,
     law_weed_queue_threshold: (document.getElementById("law_weed_queue_threshold")||{value:1}).value,
     law_prioritize_friendly: (document.getElementById("law_prioritize_friendly")||{checked:false}).checked,
+    law_priority_targets: _getLawPriorityTargets(),
     law_travel_guard: (document.getElementById("law_travel_guard")||{checked:false}).checked,
     law_auto_travel: (document.getElementById("law_auto_travel")||{checked:false}).checked,
     hospital_tasks: _serializePriorityTable("hospital-priority-body"),
@@ -3777,6 +3778,66 @@ function _getLaunderContacts() {
   return Array.from(list.querySelectorAll(".launder-contact-item")).map(el => el.dataset.name);
 }
 
+// ── Lawyer priority targets ──────────────────────────────────────────────────
+
+function populateLawPriorityPlayers() {
+  const dl = document.getElementById("law-priority-players");
+  if (!dl || !_plData) return;
+  const existing = new Set(_getLawPriorityTargets().map(n => n.toLowerCase()));
+  dl.innerHTML = "";
+  _plData
+    .filter(p => p.username && !existing.has(p.username.toLowerCase()))
+    .map(p => p.username)
+    .sort((a, b) => a.localeCompare(b))
+    .forEach(name => {
+      const opt = document.createElement("option");
+      opt.value = name;
+      dl.appendChild(opt);
+    });
+}
+
+function addLawPriorityTarget() {
+  const inp = document.getElementById("law_priority_name");
+  if (!inp) return;
+  let name = inp.value.trim();
+  if (!name) return;
+  // Use the player database's spelling when the name is known.
+  const known = (_plData || []).find(p => (p.username || "").toLowerCase() === name.toLowerCase());
+  if (known) name = known.username;
+  if (_getLawPriorityTargets().some(n => n.toLowerCase() === name.toLowerCase())) {
+    inp.value = "";
+    return;
+  }
+  const list = document.getElementById("law_priority_list");
+  const tr = document.createElement("tr");
+  tr.className = "law-priority-item";
+  tr.dataset.name = name;
+  const td1 = document.createElement("td");
+  td1.style.padding = "3px 12px 3px 0";
+  td1.textContent = name;
+  const td2 = document.createElement("td");
+  td2.style.padding = "3px 0";
+  td2.innerHTML = '<button type="button" class="btn-danger-sm" onclick="removeLawPriorityTarget(this)" style="font-size:0.75rem;padding:1px 6px">✕</button>';
+  tr.append(td1, td2);
+  list.appendChild(tr);
+  inp.value = "";
+  populateLawPriorityPlayers();
+  autoSave();
+}
+
+function removeLawPriorityTarget(btn) {
+  const item = btn.closest(".law-priority-item");
+  if (item) item.remove();
+  populateLawPriorityPlayers();
+  autoSave();
+}
+
+function _getLawPriorityTargets() {
+  const list = document.getElementById("law_priority_list");
+  if (!list) return [];
+  return Array.from(list.querySelectorAll(".law-priority-item")).map(el => el.dataset.name);
+}
+
 // Keep a collapsed career block's "current picks" line in step with its radios.
 function promoPickChanged(radio) {
   const slug = radio.name.replace(/^promo_/, "");
@@ -5717,6 +5778,7 @@ function loadPlayers() {
       // Keep the auto-jail partner list current with the player DB.
       loadAutoJailPartners();
       populateLaunderContactSelect();
+      populateLawPriorityPlayers();
     })
     .catch(() => {});
 }

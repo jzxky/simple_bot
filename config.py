@@ -126,6 +126,7 @@ DEFAULT_CONFIG = {
             "auto_weed": False,
             "weed_queue_threshold": 1,
             "prioritize_friendly": False,
+            "priority_targets": [],
             "travel_guard": False,
             "auto_travel": False,
             "blacklisted_cases": []
