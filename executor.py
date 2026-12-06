@@ -1530,6 +1530,33 @@ def _do_one_launder(pending, state: GameState) -> bool:
     return False
 
 
+# Auto-weed back-off: when a marijuana consume fails (usually "You don't own any
+# of that consumable!"), skip auto-weed for a while instead of retrying it on
+# every case poll.
+_AUTO_WEED_BACKOFF_SECS = 30 * 60
+_auto_weed_paused_until = 0.0
+
+
+def _auto_weed_paused() -> bool:
+    return time.monotonic() < _auto_weed_paused_until
+
+
+def _auto_weed_consume(label: str, queue_size: int, threshold: int,
+                       used: int, effective_limit: int, state: GameState) -> bool:
+    """Consume one marijuana for an auto-weed loop. Logs the real outcome and
+    returns True only when it was actually consumed; on failure pauses
+    auto-weed for _AUTO_WEED_BACKOFF_SECS."""
+    global _auto_weed_paused_until
+    ok = handle_consume(Action(kind="consume", type="marijuana", count=1), state)
+    if ok:
+        state.add_log(f"{label}: queue {queue_size}/{threshold}, consumed marijuana ({used + 1}/{effective_limit} daily)")
+        return True
+    _auto_weed_paused_until = time.monotonic() + _AUTO_WEED_BACKOFF_SECS
+    state.add_log(f"{label}: couldn't consume marijuana — pausing auto-weed for "
+                  f"{_AUTO_WEED_BACKOFF_SECS // 60} min.")
+    return False
+
+
 def handle_check_banking_cases(action: Action, state: GameState):
     """Poll the bank-launder deals list; launder one deal, then auto-weed loop if enabled."""
     import config as _cfg
@@ -1550,7 +1577,7 @@ def handle_check_banking_cases(action: Action, state: GameState):
     auto_weed = banking.get("auto_weed", False)
     threshold = int(banking.get("weed_queue_threshold", 5))
 
-    if auto_weed and laundered:
+    if auto_weed and laundered and not _auto_weed_paused():
         cons_cfg = c.get("consumables", {})
         import consumable_limit_detector as _cld
         if cons_cfg.get("auto_detect_consumable_limit", False):
@@ -1560,10 +1587,12 @@ def handle_check_banking_cases(action: Action, state: GameState):
             cons_limit = int(cons_cfg.get("consumable_limit", 33))
         buffer_ = int(cons_cfg.get("buffer", 0))
 
+        weed_used = 0
+        weed_base = state.consumables_24h or 0
         while True:
             pending = _count_launder_queue(state)
             queue_size = len(pending)
-            used_24h = state.consumables_24h or 0
+            used_24h = max(state.consumables_24h or 0, weed_base + weed_used)
             headroom = (cons_limit - buffer_) - used_24h
 
             if queue_size < threshold:
@@ -1577,9 +1606,9 @@ def handle_check_banking_cases(action: Action, state: GameState):
                 break
 
             # Consume 1x marijuana
-            consume_action = Action(kind="consume", type="marijuana", count=1)
-            handle_consume(consume_action, state)
-            state.add_log(f"Auto-weed: queue {queue_size}/{threshold}, consumed marijuana ({used_24h + 1}/{effective_limit} daily)")
+            if not _auto_weed_consume("Auto-weed", queue_size, threshold, used_24h, effective_limit, state):
+                break
+            weed_used += 1
 
             # Navigate back and launder
             pending = _count_launder_queue(state)
@@ -1828,7 +1857,7 @@ def handle_check_lawyer_cases(action: Action, state: GameState):
     auto_weed = law_cfg.get("auto_weed", False)
     threshold = int(law_cfg.get("weed_queue_threshold", 1))
 
-    if auto_weed:
+    if auto_weed and not _auto_weed_paused():
         cons_cfg = c.get("consumables", {})
         import consumable_limit_detector as _cld2
         if cons_cfg.get("auto_detect_consumable_limit", False):
@@ -1838,13 +1867,15 @@ def handle_check_lawyer_cases(action: Action, state: GameState):
             cons_limit = int(cons_cfg.get("consumable_limit", 33))
         buffer_ = int(cons_cfg.get("buffer", 0))
 
+        weed_used = 0
+        weed_base = state.consumables_24h or 0
         while True:
             _nav(_u("/court/lawyer.asp?display=defend"), state)
             parsed = _lawyer_reparse(state)
             local_defendable = [c for c in parsed["defendable"] if c["id"] not in _lawyer_blacklisted_ids()]
 
             queue_size = len(local_defendable)
-            used_24h = state.consumables_24h or 0
+            used_24h = max(state.consumables_24h or 0, weed_base + weed_used)
             effective_limit = cons_limit - buffer_
             headroom = effective_limit - used_24h
 
@@ -1855,9 +1886,9 @@ def handle_check_lawyer_cases(action: Action, state: GameState):
                 state.add_log(f"Lawyer auto-weed: daily limit reached ({used_24h}/{effective_limit}), stopping.")
                 break
 
-            consume_action = Action(kind="consume", type="marijuana", count=1)
-            handle_consume(consume_action, state)
-            state.add_log(f"Lawyer auto-weed: queue {queue_size}/{threshold}, consumed marijuana ({used_24h + 1}/{effective_limit} daily)")
+            if not _auto_weed_consume("Lawyer auto-weed", queue_size, threshold, used_24h, effective_limit, state):
+                break
+            weed_used += 1
 
             _nav(_u("/court/lawyer.asp?display=defend"), state)
             parsed = _lawyer_reparse(state)
@@ -1871,6 +1902,11 @@ def handle_check_lawyer_cases(action: Action, state: GameState):
                 break
             if _lawyer_defend_one(local_defendable, state):
                 defended += 1
+            else:
+                # Still on paperwork (or any other failure) even after the weed:
+                # stop here and let the next poll pick it up once the case
+                # timer is ready, instead of looping every few seconds.
+                break
 
     # Final state update
     _nav(_u("/court/lawyer.asp?display=defend"), state)
@@ -2525,6 +2561,7 @@ def handle_consume(action: Action, state: GameState):
                       message=last_msg if count == 1 else f"Consumed {successes} of {count}",
                       count=count, consumed=successes, failed=failures,
                       reason=action.params.get("reason", ""))
+    return successes
 
 
 def handle_refresh_state(action: Action, state: GameState):
