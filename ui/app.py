@@ -2732,6 +2732,14 @@ def players_refresh():
     return jsonify({"active_count": count, "last_updated": store.get("last_updated")})
 
 
+@app.route("/api/case_work/check_target")
+def api_case_work_check_target():
+    """Friendly / Opps status of a player and which case work and payback
+    settings would act on them."""
+    import case_targets
+    return jsonify(case_targets.explain(request.args.get("name", ""), cfg.load()))
+
+
 @app.route("/players/set_field", methods=["POST"])
 def players_set_field():
     locked = _hub_locked_response()
