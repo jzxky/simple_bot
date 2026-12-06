@@ -1756,6 +1756,16 @@
         <div id="city-travel" class="tab-panel">
           {% set smart = config.get('smart_travel', {}) %}
           <div class="settings-group">
+            <h3>Halt All Travel</h3>
+            <label class="inline-toggle setting-row">Stop the bot from travelling
+              <label class="toggle-label"><input type="checkbox" id="travel_halt_all" {% if config.get('travel', {}).get('halt_all') %}checked{% endif %} onchange="autoSave()"><span class="toggle"></span></label>
+            </label>
+            <p style="font-size:0.82rem;color:var(--muted);margin:6px 0 0">
+              While this is on the bot makes no trips at all: no smart travel, no gym, casino or lawyer auto-travel,
+              no airport tab trips or retries, and no urgent trips home. A trip waiting on the travel timer is held until you turn this off.
+            </p>
+          </div>
+          <div class="settings-group">
             <h3>City Lockdown</h3>
             <label class="inline-toggle setting-row">Travel to closed cities anyway
               <label class="toggle-label"><input type="checkbox" id="travel_ignore_closed" {% if config.get('travel', {}).get('ignore_closed') %}checked{% endif %} onchange="autoSave()"><span class="toggle"></span></label>

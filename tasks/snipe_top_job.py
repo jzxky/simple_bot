@@ -294,6 +294,9 @@ class SnipeTopJobTask(Task):
 
     def _inline_travel(self, pg, target_city: str, state: GameState) -> bool:
         import travel_parser
+        if cfg.load().get("travel", {}).get("halt_all", False):
+            state.add_log(f"SnipeTopJob: travel is halted (City > Travel) — not travelling to {target_city}.")
+            return False
         try:
             html = browser.navigate_page(pg, urls.BASE_URL + "/travel/travel.asp")
             dest = travel_parser.find_destination(

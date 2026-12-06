@@ -156,6 +156,7 @@ DEFAULT_CONFIG = {
     },
     "travel": {
         "ignore_closed": False,            # travel to cities in lockdown (Closed) anyway
+        "halt_all": False,                 # never travel (smart travel, auto-travel, airport, urgent trips)
     },
     "smart_travel": {
         "enabled": False,
