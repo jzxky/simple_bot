@@ -785,13 +785,15 @@
             <div style="margin-bottom:8px">
               <span>Priority Targets</span>
               <span style="font-size:0.8rem;color:var(--muted)">(their cases are defended first)</span>
-              <div style="display:flex;gap:6px;align-items:center;margin-top:4px;flex-wrap:wrap">
-                <input type="text" id="law_priority_name" list="law-priority-players" placeholder="Player name"
-                  autocomplete="off" style="width:180px"
-                  onkeydown="if(event.key==='Enter'){event.preventDefault();addLawPriorityTarget();}">
-                <datalist id="law-priority-players"></datalist>
+              <div style="display:flex;gap:6px;align-items:flex-start;margin-top:4px;flex-wrap:wrap">
+                <div class="sell-field mid-name" style="max-width:240px">
+                  <input type="text" id="law_priority_name" placeholder="Start typing a player name" autocomplete="off"
+                    oninput="lawPriInput()" onkeydown="lawPriKey(event)" onblur="setTimeout(lawPriHideAc, 120)">
+                  <div id="law_priority_ac" class="sell-ac" hidden></div>
+                </div>
                 <button type="button" class="action-btn" onclick="addLawPriorityTarget()">Add</button>
               </div>
+              <div id="law_priority_hint" class="sell-hint"></div>
               <table id="law_priority_list" style="margin-top:6px;border-collapse:collapse;width:auto">
                 {% for name in config.get('case_work', {}).get('law', {}).get('priority_targets', []) %}
                 <tr class="law-priority-item" data-name="{{ name }}">
