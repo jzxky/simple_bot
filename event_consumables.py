@@ -35,6 +35,10 @@ ALIASES = {
     # Halloween event
     "Ghost": "case", "Hat": "launder", "Cat": "travel", "Bat": "action",
     "Skull": "agg_strength", "Candy": "agg_pro", "Applecider": "earn", "Pumpkin": "random",
+    # Christmas event
+    "Star": "case", "Stockings": "launder", "Eggnog": "travel", "Mistletoe": "action",
+    "Gingerbread": "agg_strength", "Milkcookies": "agg_pro", "Candycane": "earn",
+    "Crackers": "random",
 }
 
 _ALIASES_LOWER = {k.lower(): v for k, v in ALIASES.items()}
