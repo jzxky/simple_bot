@@ -54,6 +54,11 @@ class GymTask(Task):
             if not gym_cfg.get("auto_travel", False):
                 return False
             import executor
+            # Travel halted: the run would return without doing anything, and
+            # since the scheduler runs only the first ready task each tick, it
+            # would starve every lower-priority task (laundering, etc.).
+            if executor.travel_halted():
+                return False
             if executor.travel_warrant_cooldown_active() or executor.drug_stock_travel_block_active():
                 return False
             if executor.gym_travel_cooldown_active():
@@ -76,6 +81,8 @@ class GymTask(Task):
                 reasons.append("Not in Chicago (smart travel)")
             elif not gym_cfg.get("auto_travel", False):
                 reasons.append("Not in Chicago")
+            elif __import__("executor").travel_halted():
+                reasons.append("Not in Chicago (travel halted)")
             else:
                 import executor
                 if executor.travel_warrant_cooldown_active():

@@ -54,6 +54,11 @@ class CasinoTask(Task):
                 return False
             # Don't keep retrying auto-travel while warrants block it
             import executor
+            # Travel halted: the run would return without doing anything, and
+            # since the scheduler runs only the first ready task each tick, it
+            # would starve every lower-priority task (laundering, etc.).
+            if executor.travel_halted():
+                return False
             if executor.travel_warrant_cooldown_active() or executor.drug_stock_travel_block_active():
                 return False
         return time.time() >= load_casino_release_at()
@@ -75,6 +80,8 @@ class CasinoTask(Task):
                 reasons.append("Not in Beirut (smart travel)")
             elif not casino_cfg.get("auto_travel", False):
                 reasons.append("Not in Beirut")
+            elif __import__("executor").travel_halted():
+                reasons.append("Not in Beirut (travel halted)")
             else:
                 import executor
                 if executor.travel_warrant_cooldown_active():
