@@ -203,6 +203,13 @@ class AggCrimeTask(Task):
         applies the exhaustion cooldown / hack-fallback bookkeeping identically
         either way."""
         self._handle_missing_item(state, crime)
+        if getattr(state, "_agg_page_unavailable", False):
+            # The crime list didn't load (jail/hospital/login redirect, odd
+            # page) — back off briefly instead of reloading it every tick.
+            state._agg_page_unavailable = False
+            import executor
+            self._cooldown_until = max(self._cooldown_until,
+                                       time.monotonic() + executor.AGG_PAGE_RETRY_SECONDS)
         if getattr(state, "_agg_targets_exhausted", False):
             state._agg_targets_exhausted = False
 
@@ -329,7 +336,7 @@ class AggCrimeTask(Task):
         shadow.push_notification = state.push_notification
         for attr in ("_last_crime_victim", "_last_crime_amount",
                      "_last_crime_payback_mode", "_agg_targets_exhausted",
-                     "_agg_missing_item"):
+                     "_agg_missing_item", "_agg_page_unavailable"):
             shadow.__dict__.pop(attr, None)
         return shadow
 
@@ -350,6 +357,8 @@ class AggCrimeTask(Task):
             state.agg_pro_end = shadow.agg_pro_end
         if getattr(shadow, "_agg_targets_exhausted", False):
             state._agg_targets_exhausted = True
+        if getattr(shadow, "_agg_page_unavailable", False):
+            state._agg_page_unavailable = True
         if getattr(shadow, "_agg_missing_item", None):
             state._agg_missing_item = shadow._agg_missing_item
         if getattr(shadow, "_last_crime_victim", None):
@@ -414,6 +423,8 @@ class AggCrimeTask(Task):
                 self._merge_back(state, shadow, fails_before)
                 if finished:
                     self._handle_post_run(state, crime)
+                else:
+                    state._agg_page_unavailable = False
             finally:
                 # Last, so the scheduler can't relaunch before the cooldown is set.
                 state.agg_tab_active = False

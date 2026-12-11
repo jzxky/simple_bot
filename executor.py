@@ -2121,13 +2121,51 @@ def _disable_agg_crimes(state: GameState, msg: str):
         pass
 
 
+AGG_PAGE_RETRY_SECONDS = 60
+
+
+def _crime_not_offered(state: GameState, crime: str, disable_msg: str):
+    """The radio for `crime` wasn't on the page after loading agcrime.asp.
+
+    Only turn aggravated crimes off when the game really showed its crime list
+    without that crime. Anything else (sent to jail, hospital, the login page,
+    dead.asp, a fail message other than the CS punishment, a page that didn't
+    render) is a temporary state: leave the setting on, log what the page was,
+    and let the task back off for a minute (state._agg_page_unavailable)."""
+    if _check_cs_punishment(state):
+        return
+    page = browser.page()
+    url = browser.current_url()
+    try:
+        on_crime_list = ("/income/agcrime.asp" in url
+                         and page.query_selector("input[name='agcrime']") is not None)
+    except Exception:
+        on_crime_list = False
+    if on_crime_list:
+        _disable_agg_crimes(state, disable_msg)
+        return
+    detail = ""
+    try:
+        soup = BeautifulSoup(page.content(), "html.parser")
+        fail_div = soup.find("div", id="fail")
+        if fail_div:
+            detail = f", game says: \"{fail_div.get_text(' ', strip=True)[:200]}\""
+    except Exception:
+        pass
+    path = url.split("://", 1)[-1]
+    path = "/" + path.split("/", 1)[1] if "/" in path else url
+    state.add_log(f"Agg crime '{crime}': the crime list didn't load (ended on {path}{detail}) "
+                  f"— leaving aggravated crimes on, retrying in {AGG_PAGE_RETRY_SECONDS}s.")
+    state._agg_page_unavailable = True
+
+
 def _nav_to_target_input(crime: str, state: GameState) -> bool:
     """Navigate to agcrime.asp, select crime, submit — returns True if text input found."""
     page = browser.page()
     _nav(_u("/income/agcrime.asp"), state)
     if not page.query_selector(f"input[name='agcrime'][value='{crime}']"):
-        if not _check_cs_punishment(state):
-            _disable_agg_crimes(state, f"Agg crime '{crime}' not on the available list — disabling aggravated crimes.")
+        _crime_not_offered(state, crime,
+                           f"Agg crime '{crime}' not on the available list — disabling aggravated crimes.")
         return False
     browser.check_radio(page, f"input[name='agcrime'][value='{crime}']")
     page.click("input[type='submit'][name='B1']")
@@ -3694,8 +3732,8 @@ def _armed_robbery_steps(action: Action, state: GameState):
         state.add_log(f"Energy {state.energy}% dropped below threshold {threshold}% — aborting.")
         return
     if not page.query_selector("input[name='agcrime'][value='armed']"):
-        if not _check_cs_punishment(state):
-            _disable_agg_crimes(state, "Armed crime option not available — disabling aggravated crimes.")
+        _crime_not_offered(state, "armed",
+                           "Armed crime option not available — disabling aggravated crimes.")
         return
     browser.check_radio(page, "input[name='agcrime'][value='armed']")
     with _game_action_lock:
@@ -3841,8 +3879,8 @@ def _torch_business_steps(action: Action, state: GameState):
         state.add_log(f"Energy {state.energy}% dropped below threshold {threshold}% — aborting.")
         return
     if not page.query_selector("input[name='agcrime'][value='torchbusiness']"):
-        if not _check_cs_punishment(state):
-            _disable_agg_crimes(state, "Torch business option not available — disabling aggravated crimes.")
+        _crime_not_offered(state, "torchbusiness",
+                           "Torch business option not available — disabling aggravated crimes.")
         return
     browser.check_radio(page, "input[name='agcrime'][value='torchbusiness']")
     with _game_action_lock:
