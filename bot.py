@@ -593,6 +593,12 @@ def _run(c: dict):
                     time.sleep(1)
                     continue
 
+                # A tab was redirected to dead.asp: the character is dead.
+                # Notify and stay paused until the user makes a new one.
+                if browser.dead_page_seen():
+                    _pause_for_dead_character(c, state)
+                    continue
+
                 # Detect Cloudflare challenge — pause and wait for manual resolution
                 if browser.is_cloudflare_challenge():
                     msg = (
@@ -1040,6 +1046,14 @@ def start_snipe():
     state.add_log(f"SnipeTopJob: manually triggered for {state.next_rank}.")
 
 
+def _pause_for_dead_character(c: dict, state):
+    msg = "Character is dead. Please create a new character."
+    state.add_log(f"Redirected to dead.asp. {msg} Bot paused.")
+    if c.get("notifications", {}).get("session_expired", False):
+        state.push_notification("session_expired", msg)
+    _pause_event.set()
+
+
 def pause():
     _pause_event.set()
     state.add_log("Bot paused.")
@@ -1047,6 +1061,7 @@ def pause():
 
 def resume():
     state.relog_suppressed = False
+    browser.clear_dead_page()   # made a new character (or it was a false alarm)
     _pause_event.clear()
     state.add_log("Bot resumed.")
 
