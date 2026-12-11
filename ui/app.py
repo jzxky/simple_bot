@@ -724,6 +724,10 @@ def _apply_payload(c: dict, data: dict) -> dict:
                 seen.add(n.lower())
                 targets.append(n)
         c["case_work"]["law"]["priority_targets"] = targets
+    import lawyer_clients as _lc
+    for _key in ("client_skip", "client_skip_jail"):
+        if isinstance(data.get("law_" + _key), list):
+            c["case_work"]["law"][_key] = _lc.clean_name_list(data["law_" + _key])
     c["case_work"]["law"]["travel_guard"] = data.get("law_travel_guard", False)
     c["case_work"]["law"]["auto_travel"] = data.get("law_auto_travel", False)
     if data.get("engineering_tasks"):
@@ -2754,6 +2758,28 @@ def api_case_work_check_target():
     settings would act on them."""
     import case_targets
     return jsonify(case_targets.explain(request.args.get("name", ""), cfg.load()))
+
+
+@app.route("/api/lawyer/clients")
+def api_lawyer_clients():
+    """Last client list read from the game, with open case counts per client."""
+    import lawyer_clients
+    data = lawyer_clients.load()
+    counts = {}
+    for cs in (bot.state.lawyer_case_details if bot.state else []) or []:
+        k = (cs.get("suspect") or "").strip().lower()
+        if k:
+            counts[k] = counts.get(k, 0) + 1
+    clients = [dict(cl, cases=counts.get(cl["name"].lower(), 0)) for cl in data.get("clients", [])]
+    return jsonify({"clients": clients, "updated_at": data.get("updated_at") or 0,
+                    "running": bot.is_running()})
+
+
+@app.route("/api/lawyer/clients/refresh", methods=["POST"])
+def api_lawyer_clients_refresh():
+    import lawyer_clients
+    lawyer_clients.request_refresh()
+    return jsonify({"ok": True, "running": bot.is_running()})
 
 
 @app.route("/players/set_field", methods=["POST"])

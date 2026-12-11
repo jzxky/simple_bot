@@ -754,6 +754,38 @@
 
           <!-- Law -->
           <div id="cw-law" style="display:none">
+            <div class="cw-law-subtabs" style="display:flex;align-items:center;gap:6px;margin-bottom:8px">
+              <button type="button" class="tab-btn active" id="cw-law-sub-settings" onclick="lawSubTab('settings')">Settings</button>
+              <button type="button" class="tab-btn" id="cw-law-sub-clients" onclick="lawSubTab('clients')">Clients</button>
+            </div>
+            {% set _law = config.get('case_work', {}).get('law', {}) %}
+            <div id="cw-law-clients" style="display:none"
+              data-skip="{{ (_law.get('client_skip') or [])|tojson|forceescape }}"
+              data-skip-jail="{{ (_law.get('client_skip_jail') or [])|tojson|forceescape }}">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <span style="font-size:0.85rem;color:var(--muted)">Players who added you as their lawyer.</span>
+                <span style="flex:1"></span>
+                <span id="law-clients-updated" style="font-size:0.8rem;color:var(--muted)"></span>
+                <button type="button" class="action-btn" id="law-clients-refresh" onclick="lawClientsRefresh()">Refresh</button>
+              </div>
+              <div id="law-clients-hint" class="sell-hint"></div>
+              <div style="overflow-x:auto">
+                <table id="law-clients-table" class="law-clients-table">
+                  <thead><tr>
+                    <th>Client</th><th>Fee</th><th title="Open cases on the defend page">Cases</th>
+                    <th title="Never defend this client's cases">Skip all</th>
+                    <th title="Skip this client's cases that carry jail time">Skip jail</th>
+                    <th title="Defend this client's cases first (Priority Targets)">Priority</th>
+                  </tr></thead>
+                  <tbody id="law-clients-body"><tr><td colspan="6" style="color:var(--muted)">Loading…</td></tr></tbody>
+                </table>
+              </div>
+              <p style="font-size:0.8rem;color:var(--muted);margin:8px 0 0">
+                The bot reads the client list every 30 minutes while it does lawyer case work.
+                "Skip all" never defends that client. "Skip jail" opens a case's More info page once to read its sentence; a case with a sentence above 0 hours is skipped. "Priority" adds them to Priority Targets.
+              </p>
+            </div>
+            <div id="cw-law-settings">
             <div class="cw-poll-row">
               Poll defend page every
               <input type="number" id="law_poll_interval" class="input-narrow" min="10"
@@ -816,6 +848,7 @@
                 onchange="autoSave()"><span class="toggle"></span></label>
               <span>Auto-Travel</span>
               <span style="font-size:0.8rem;color:var(--muted)">(travel to cities with pending cases)</span>
+            </div>
             </div>
           </div>
 
