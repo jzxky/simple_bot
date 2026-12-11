@@ -394,6 +394,14 @@ function populateActionSub(selectedValue) {
   const ctOpts = document.getElementById("career_training_options");
   if (ctOpts) ctOpts.style.display = type === "career_training" ? "" : "none";
 
+  const amOpts = document.getElementById("action_automations_options");
+  if (amOpts) {
+    amOpts.style.display = ["community_service", "dog_trains", "drug_manufacturing"].includes(type) ? "" : "none";
+    const on = document.getElementById("action_use_automations")?.checked;
+    const batchRow = document.getElementById("action_automation_batch_row");
+    if (batchRow) batchRow.style.display = on ? "" : "none";
+  }
+
   const fbLabel = document.getElementById("action_fallback_label");
   if (fbLabel) {
     const show = type === "career_training" || type === "university" || type === "training_centre";
@@ -492,6 +500,8 @@ function _buildPayload() {
     action_sub: document.getElementById("action_sub").value,
     action_fallback: (document.getElementById("action_fallback")||{value:""}).value,
     career_training_stop_at_14: document.getElementById("career_training_stop_at_14")?.checked ?? false,
+    action_use_automations: document.getElementById("action_use_automations")?.checked ?? false,
+    action_automation_batch: parseInt(document.getElementById("action_automation_batch")?.value, 10) || 20,
     away_action_enabled: document.getElementById("action_enabled").checked,
     away_action_type: document.getElementById("away_action_type").value,
     fallback_to_away: document.getElementById("fallback_to_away").checked,
