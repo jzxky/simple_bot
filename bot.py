@@ -26,6 +26,8 @@ from tasks.manual_earns import ManualEarnsTask
 from tasks.agg_crimes import AggCrimeTask
 from tasks.community_service import CommunityServiceTask
 from tasks.dog_trains import DogTrainsTask
+from tasks.automation_queue import AutomationQueueTask
+import automations
 from tasks.training_centre import TrainingCentreTask
 from tasks.career_training import CareerTrainingTask
 from tasks.university import UniversityTask
@@ -263,6 +265,14 @@ def _scheduled_restart_due(state: GameState, c: dict) -> bool:
     return not (state.snipe_active or state.agg_tab_active or state.drug_tab_active)
 
 
+def _automation_batch(action_cfg: dict) -> int:
+    try:
+        n = int(action_cfg.get("automation_batch", automations.DEFAULT_BATCH))
+    except (TypeError, ValueError):
+        n = automations.DEFAULT_BATCH
+    return max(1, min(automations.QUEUE_CAP, n))
+
+
 def _build_scheduler(c: dict, old_sched: Scheduler = None, state: GameState = None) -> Scheduler:
     sched = Scheduler()
     old_agg = next((t for t in old_sched._tasks if isinstance(t, AggCrimeTask)), None) if old_sched else None
@@ -315,7 +325,25 @@ def _build_scheduler(c: dict, old_sched: Scheduler = None, state: GameState = No
         _agg_task = agg_task
 
     action_cfg = c.get("action", {})
-    if action_cfg.get("enabled", False):
+    queue_type = ""
+    if action_cfg.get("enabled", False) and action_cfg.get("use_automations", False):
+        queue_type = action_cfg.get("type", "") if automations.identifier_for(action_cfg.get("type", "")) else ""
+    old_queue = next((t for t in old_sched._tasks if isinstance(t, AutomationQueueTask)), None) if old_sched else None
+    if queue_type:
+        # The automations page runs this action; keep the same task through
+        # unrelated settings saves so its polling schedule carries on.
+        batch = _automation_batch(action_cfg)
+        if old_queue is not None and old_queue.action_type == queue_type and old_queue.batch == batch:
+            sched.add(old_queue)
+        else:
+            sched.add(AutomationQueueTask(queue_type, batch))
+    elif automations.load_owned():
+        # Action changed away from a queue mode: take the bot's entries back off the queue.
+        if old_queue is not None and not old_queue.action_type:
+            sched.add(old_queue)
+        else:
+            sched.add(AutomationQueueTask(""))
+    if action_cfg.get("enabled", False) and not queue_type:
         action_type = action_cfg.get("type", "")
         sub = action_cfg.get("sub_option", "")
         if action_type == "community_service":

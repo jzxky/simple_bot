@@ -52,7 +52,9 @@ DEFAULT_CONFIG = {
         "type": "community_service",
         "sub_option": "",
         "fallback_action": "",
-        "career_training_stop_at_14": False
+        "career_training_stop_at_14": False,
+        "use_automations": False,
+        "automation_batch": 20
     },
     "away_action": {
         "enabled": False,
