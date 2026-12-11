@@ -484,6 +484,12 @@ def _apply_payload(c: dict, data: dict) -> dict:
     c["action"]["sub_option"] = data.get("action_sub", "")
     c["action"]["fallback_action"] = data.get("action_fallback", "")
     c["action"]["career_training_stop_at_14"] = data.get("career_training_stop_at_14", False)
+    c["action"]["use_automations"] = bool(data.get("action_use_automations", c["action"].get("use_automations", False)))
+    try:
+        _batch = int(data.get("action_automation_batch", c["action"].get("automation_batch", 20)))
+    except (TypeError, ValueError):
+        _batch = 20
+    c["action"]["automation_batch"] = max(1, min(100, _batch))
 
     c.setdefault("away_action", {})
     c["away_action"]["enabled"] = data.get("away_action_enabled", False)

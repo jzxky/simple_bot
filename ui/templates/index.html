@@ -903,6 +903,23 @@
               <option value="dog_trains"        {% if config.action.get('fallback_action') == 'dog_trains' %} selected{% endif %}>Dog Trains</option>
             </select>
           </div>
+          <div id="action_automations_options" style="display:none">
+            <div class="setting-row">
+              Use Automations queue
+              <label class="toggle-label">
+                <input type="checkbox" id="action_use_automations"
+                  {% if config.get('action', {}).get('use_automations') %}checked{% endif %}
+                  onchange="populateActionSub(document.getElementById('action_sub').value); autoSave()">
+                <span class="toggle"></span>
+              </label>
+            </div>
+            <div class="setting-row" id="action_automation_batch_row">
+              <label for="action_automation_batch">Keep queued</label>
+              <input type="number" id="action_automation_batch" min="1" max="100" style="width:70px"
+                value="{{ config.get('action', {}).get('automation_batch', 20) }}" onchange="autoSave()">
+            </div>
+            <p class="muted" style="font-size:11px;margin:2px 0 8px">The game runs the action from its Automations page. The bot checks the queue, tops it up when 5 or fewer are left, and swaps the queued entries when you change the action here.</p>
+          </div>
           <div id="career_training_options" class="setting-row" style="display:none;margin-bottom:8px;">
             Stop training at 14
             <label class="toggle-label">

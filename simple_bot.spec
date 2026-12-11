@@ -43,6 +43,7 @@ a = Analysis(
         'email.mime.multipart',
         # project modules
         'action_cooldowns',
+        'automations',
         'bot',
         'browser',
         'character_history',
@@ -63,6 +64,7 @@ a = Analysis(
         # tasks package
         'tasks',
         'tasks.agg_crimes',
+        'tasks.automation_queue',
         'tasks.away_action',
         'tasks.base',
         'tasks.bionics',

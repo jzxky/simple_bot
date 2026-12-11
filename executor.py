@@ -2857,6 +2857,160 @@ def handle_fire_duties(action: Action, state: GameState):
     _record_page_result(state, "fire_duty", last["value"], f"Fire duties: {last['value']}")
 
 
+# ---------------------------------------------------------------------------
+# Automations page action queue (community service / dog training / drug manufacturing)
+# ---------------------------------------------------------------------------
+
+def _automation_submit(page, selector: str, state: GameState):
+    """Press a button on the automations page and re-read the page it returns."""
+    import automations as am
+    with _game_action_lock:
+        # The form posts back to automations.asp — wait for that reload, not the old page.
+        with page.expect_navigation(wait_until="domcontentloaded", timeout=15000):
+            page.click(selector)
+    _refresh_state(state)
+    return am.parse_page(page.content())
+
+
+def _automation_form(schedule_action: str) -> str:
+    return f"form:has(input[name='schedule_action'][value='{schedule_action}'])"
+
+
+def handle_automation_queue(action: Action, state: GameState):
+    """Keep the game's automations queue filled with the chosen action.
+
+    identifier "" clears the entries the bot queued earlier (the action was
+    changed away from a queue mode). Otherwise: poll the JSON status feed, and
+    only when the queue is low, idle, unverified or must be paused, load the
+    page to cancel entries for other actions, pause/resume, and top up to
+    `batch` queued actions. Fills action.params["result"] with next_poll
+    (seconds), verified and unavailable for the task."""
+    import automations as am
+    want = action.params.get("identifier", "")
+    label = action.params.get("label", "Automations")
+    batch = max(1, min(am.QUEUE_CAP, int(action.params.get("batch") or am.DEFAULT_BATCH)))
+    hold = bool(action.params.get("hold", False))
+    res = action.params.get("result")
+    if res is None:
+        res = {}
+    res["next_poll"] = 120
+
+    # 1. Cheap check: the status feed the page itself polls every 5s.
+    if want and res.get("verified") and not action.params.get("force_page"):
+        st = None
+        try:
+            resp = browser.page().request.get(_u(am.STATUS_PATH), timeout=15000)
+            st = am.parse_status(resp.text()) if resp.ok else None
+        except Exception:
+            st = None
+        if st and st["ok"]:
+            active = st["status"] == "active"
+            if active and not hold and st["queued"] > am.REFILL_AT:
+                res["next_poll"] = am.next_poll_seconds(st["queued"], st["seconds"])
+                res["last_status"] = "active"
+                return
+            if hold and not active:
+                res["next_poll"] = 60
+                return
+
+    # 2. Load the page (the game rejects form posts that don't follow a page load).
+    page = browser.page()
+    _nav(_u(am.PAGE_PATH), state)
+    if not _check_session(state):
+        return
+    if am.PAGE_PATH not in browser.current_url():
+        state.add_log(f"{label}: the Automations page didn't open — retrying in 30 minutes.")
+        res["next_poll"] = 1800
+        return
+    pg = am.parse_page(page.content())
+    owned = am.load_owned()
+
+    if not want:
+        stale = am.stale_rows(pg, "", only_names=owned)
+        for row in stale:
+            pg = _automation_submit(
+                page, f"form:has(input[name='schedule_entry_id'][value='{row['id']}']) button[type='submit']", state)
+            state.add_log(f"Automations: removed '{row['name']}' from the queue (action changed).")
+        am.save_owned(set())
+        res["done"] = True
+        return
+
+    want_name = pg["options"].get(want, "")
+    if not pg["has_add_form"] or not want_name:
+        if not res.get("unavailable"):
+            state.add_log(f"{label}: not offered on the Automations page — nothing queued. "
+                          f"Checking again in 30 minutes.")
+        res["unavailable"] = True
+        res["next_poll"] = 1800
+        return
+    res["unavailable"] = False
+
+    # Entries for any other action go: the bot's chosen action owns the queue.
+    for row in am.stale_rows(pg, want_name):
+        pg = _automation_submit(
+            page, f"form:has(input[name='schedule_entry_id'][value='{row['id']}']) button[type='submit']", state)
+        state.add_log(f"Automations: removed '{row['name']}' ({row['done']}/{row['total']}) — "
+                      f"the bot's action is now '{want_name}'.")
+    res["verified"] = True
+
+    if hold:
+        if pg["status"] == "active" and "pause" in pg["hero_actions"]:
+            pg = _automation_submit(page, f"{_automation_form('pause')} button[type='submit']", state)
+            state.add_log(f"{label}: paused the automations queue to keep the action timer free.")
+            res["paused_by_bot"] = True
+        res["next_poll"] = 60
+        return
+
+    if pg["queued"] <= am.REFILL_AT:
+        count = min(batch - pg["queued"], pg["max_add"] or am.QUEUE_CAP)
+        if count >= 1:
+            before = pg["queued"]
+            form = _automation_form("add")
+            page.select_option(f"{form} select[name='schedule_action_identifier']", want)
+            # The page's own change handler sets the selection mode; set it too in
+            # case the event didn't fire.
+            mode = pg["modes"].get(want, "specific")
+            page.eval_on_selector(f"{form} input[name='schedule_selection_mode']",
+                                  "(el, v) => { el.value = v; }", mode)
+            page.fill(f"{form} input[name='schedule_count']", str(count))
+            pg = _automation_submit(page, f"{form} button[type='submit']", state)
+            ok, msg = pg["flash"]
+            if pg["queued"] > before:
+                owned.add(want_name)
+                am.save_owned(owned)
+                state.add_log(f"{label}: queued {count}x '{want_name}' ({pg['queued']} in the queue).")
+                action_log.record(state, "automation_queue", want_name, "success",
+                                  message=f"Queued {count}")
+            else:
+                state.add_log(f"{label}: queueing {count}x '{want_name}' didn't take"
+                              + (f" — {msg}" if ok is not None and msg else ".") + " Retrying in 10 minutes.")
+                res["next_poll"] = 600
+                return
+
+    resume = next((a for a in pg["hero_actions"] if a in ("resume", "unpause", "start")), "")
+    # Resume a queue the bot paused, or one the game stopped while the
+    # character is back home and free (away/jail blocks are the game's).
+    if (pg["status"] != "active" and resume and pg["queued"] > 0
+            and (res.get("paused_by_bot") or (state.in_home_city() and not state.in_jail))):
+        pg = _automation_submit(page, f"{_automation_form(resume)} button[type='submit']", state)
+        if pg["status"] == "active":
+            state.add_log(f"{label}: resumed the automations queue.")
+        elif not res.get("resume_failed"):
+            state.add_log(f"{label}: tried to resume the automations queue — "
+                          f"{pg['flash'][1] or pg['blocker'] or 'it is still not running'}.")
+        res["resume_failed"] = pg["status"] != "active"
+        res["paused_by_bot"] = False
+
+    if pg["status"] != "active" and pg["blocker"] and pg["blocker"] != res.get("last_blocker"):
+        state.add_log(f"{label}: queue not running — {pg['blocker']}.")
+    res["last_blocker"] = pg["blocker"]
+    res["last_status"] = pg["status"]
+    if pg["status"] == "active":
+        res["next_poll"] = am.next_poll_seconds(pg["queued"], pg["seconds"])
+    else:
+        res["next_poll"] = 300
+
+
 # The business management page that holds the Collect Profit form.
 _BUSINESS_COLLECT_URLS = ("/business/manage.asp?display=manage",)
 
@@ -9490,6 +9644,7 @@ HANDLERS = {
     "check_bionics":        handle_check_bionics,
     "check_weapon_store":   handle_check_weapon_store,
     "do_community_service": handle_community_service,
+    "automation_queue": handle_automation_queue,
     "do_dog_trains": handle_do_dog_trains,
     "do_fire_duties": handle_fire_duties,
     "collect_business_profit": handle_collect_business_profit,
