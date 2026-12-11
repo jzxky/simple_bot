@@ -40,6 +40,26 @@ MISSING_ITEM_RETRY_SECONDS = 3600
 # Module level so a scheduler rebuild (config save) doesn't forget it.
 _missing_item_until: "dict[str, float]" = {}   # crime -> monotonic retry time
 _missing_item_notified: "set[str]" = set()     # crimes already notified about
+_not_offered_notified: "set[tuple]" = set()    # (crime, in_home_city) notified about
+
+
+def offered_aggs(state: GameState) -> "list | None":
+    """The agg crimes agcrime.asp last listed for where the character is now
+    (home city or away), or None if it hasn't been read there yet."""
+    return state.aggs_home if state.in_home_city() else state.aggs_away
+
+
+def _notify_not_offered(state: GameState, crime: str):
+    key = (crime, state.in_home_city())
+    if key in _not_offered_notified:
+        return
+    _not_offered_notified.add(key)
+    where = "in your home city" if key[1] else "outside your home city"
+    msg = (f"Agg crime '{crime}' isn't available {where} — doing {FALLBACK_CRIME} "
+           f"instead until it is.")
+    state.add_log(f"Agg Crimes: {msg}")
+    import executor
+    executor._notify(state, "agg_not_available", msg)
 
 
 class AggCrimeTask(Task):
@@ -89,7 +109,19 @@ class AggCrimeTask(Task):
 
     def _pick_crime(self, state: GameState):
         crime, threshold = self._pick_configured_crime(state)
-        if (crime and crime != FALLBACK_CRIME
+        if not crime:
+            return crime, threshold
+        offered = offered_aggs(state)
+        if offered is not None and crime not in offered:
+            # The game doesn't offer this crime here (agcrime.asp's list):
+            # do pickpocket instead, and tell the user once.
+            _notify_not_offered(state, crime)
+            if FALLBACK_CRIME not in offered:
+                return None, 0
+            return FALLBACK_CRIME, threshold
+        if offered is not None:
+            _not_offered_notified.discard((crime, state.in_home_city()))
+        if (crime != FALLBACK_CRIME
                 and time.monotonic() < _missing_item_until.get(crime, 0)):
             return FALLBACK_CRIME, threshold
         return crime, threshold
@@ -347,7 +379,8 @@ class AggCrimeTask(Task):
             if t not in fails_before:
                 state.agg_fail_times.append(t)
         for attr in ("energy", "clean_money", "dirty_money", "in_jail", "in_hospital",
-                     "hospital_release_at", "cs_sentence", "jail_release_secs"):
+                     "hospital_release_at", "cs_sentence", "jail_release_secs",
+                     "aggs_home", "aggs_home_at", "aggs_away", "aggs_away_at"):
             setattr(state, attr, getattr(shadow, attr))
         if shadow.timers:
             state.timers = shadow.timers

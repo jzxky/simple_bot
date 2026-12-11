@@ -1243,6 +1243,9 @@ def status():
         "snipe_active": s.snipe_active,
         "agg_tab_active": s.agg_tab_active,
         "agg_tab_crime": s.agg_tab_crime,
+        # Agg crimes the game offers (None = not read yet / bot off: show all)
+        "aggs_home": s.aggs_home if bot.is_running() else None,
+        "aggs_away": s.aggs_away if bot.is_running() else None,
         "in_jail": s.in_jail,
         "jail_rank": s.jail_rank,
         "jail_consumables": s.jail_consumables,

@@ -2104,31 +2104,15 @@ def _check_cs_punishment(state: GameState) -> bool:
     return True
 
 
-def _disable_agg_crimes(state: GameState, msg: str):
-    """The selected agg crime isn't offered on agcrime.asp — turn aggravated
-    crimes off (so the task stops relaunching every tick), notify, and rebuild
-    the scheduler so the task is dropped."""
-    state.add_log(msg)
-    c = cfg.load()
-    c.setdefault("aggravated_crimes", {})["enabled"] = False
-    cfg.save(c)
-    import settings_rev; settings_rev.bump()
-    _notify(state, "agg_not_available", msg)
-    try:
-        import bot as _bot
-        _bot.request_reload()
-    except Exception:
-        pass
-
-
 AGG_PAGE_RETRY_SECONDS = 60
 
 
-def _crime_not_offered(state: GameState, crime: str, disable_msg: str):
+def _crime_not_offered(state: GameState, crime: str):
     """The radio for `crime` wasn't on the page after loading agcrime.asp.
 
-    Only turn aggravated crimes off when the game really showed its crime list
-    without that crime. Anything else (sent to jail, hospital, the login page,
+    When the game really showed its crime list without that crime, the task
+    falls back to pickpocket (see tasks/agg_crimes.py). Aggravated crimes are
+    never switched off from here. Anything else (sent to jail, hospital, the login page,
     dead.asp, a fail message other than the CS punishment, a page that didn't
     render) is a temporary state: leave the setting on, log what the page was,
     and let the task back off for a minute (state._agg_page_unavailable)."""
@@ -2142,7 +2126,10 @@ def _crime_not_offered(state: GameState, crime: str, disable_msg: str):
     except Exception:
         on_crime_list = False
     if on_crime_list:
-        _disable_agg_crimes(state, disable_msg)
+        # parse_state has recorded the list without this crime, so the task
+        # falls back to pickpocket (and notifies) on its next pick.
+        state.add_log(f"Agg crime '{crime}' isn't on the game's crime list here — "
+                      f"switching to pickpocket.")
         return
     detail = ""
     try:
@@ -2164,8 +2151,7 @@ def _nav_to_target_input(crime: str, state: GameState) -> bool:
     page = browser.page()
     _nav(_u("/income/agcrime.asp"), state)
     if not page.query_selector(f"input[name='agcrime'][value='{crime}']"):
-        _crime_not_offered(state, crime,
-                           f"Agg crime '{crime}' not on the available list — disabling aggravated crimes.")
+        _crime_not_offered(state, crime)
         return False
     browser.check_radio(page, f"input[name='agcrime'][value='{crime}']")
     page.click("input[type='submit'][name='B1']")
@@ -3223,6 +3209,12 @@ def _parse_collect_form(html: str) -> "list[dict]":
     return rows
 
 
+def handle_poll_agg_list(action: Action, state: GameState):
+    """Load agcrime.asp so parse_state records which agg crimes are offered."""
+    _nav(_u("/income/agcrime.asp"), state)
+    _check_session(state)
+
+
 def handle_collect_business_profit(action: Action, state: GameState):
     """Collect profit from every business whose "Amount to collect" is above 0.
     Loads the page first (the game rejects blind POSTs), ticks those rows and
@@ -3732,8 +3724,7 @@ def _armed_robbery_steps(action: Action, state: GameState):
         state.add_log(f"Energy {state.energy}% dropped below threshold {threshold}% — aborting.")
         return
     if not page.query_selector("input[name='agcrime'][value='armed']"):
-        _crime_not_offered(state, "armed",
-                           "Armed crime option not available — disabling aggravated crimes.")
+        _crime_not_offered(state, "armed")
         return
     browser.check_radio(page, "input[name='agcrime'][value='armed']")
     with _game_action_lock:
@@ -3879,8 +3870,7 @@ def _torch_business_steps(action: Action, state: GameState):
         state.add_log(f"Energy {state.energy}% dropped below threshold {threshold}% — aborting.")
         return
     if not page.query_selector("input[name='agcrime'][value='torchbusiness']"):
-        _crime_not_offered(state, "torchbusiness",
-                           "Torch business option not available — disabling aggravated crimes.")
+        _crime_not_offered(state, "torch")
         return
     browser.check_radio(page, "input[name='agcrime'][value='torchbusiness']")
     with _game_action_lock:
@@ -9858,6 +9848,7 @@ HANDLERS = {
     "do_dog_trains": handle_do_dog_trains,
     "do_fire_duties": handle_fire_duties,
     "collect_business_profit": handle_collect_business_profit,
+    "poll_agg_list": handle_poll_agg_list,
     "do_career_training": handle_career_training,
     "do_university":      handle_university,
     "do_training_centre": handle_training_centre,
