@@ -102,6 +102,7 @@ class _Side:
                     self._context.add_cookies(job.cookies)
                 pg = self._context.new_page()
                 browser._patch_content(pg)
+                browser.watch_dead_page(pg)
                 return pg
             except Exception as e:
                 if attempt == 2 or not browser.is_lost_error(e):

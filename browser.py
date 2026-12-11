@@ -156,6 +156,59 @@ def _patch_content(pg: Page):
 def _prepare_page(pg: Page):
     _patch_content(pg)
     _watch_crashes(pg)
+    watch_dead_page(pg)
+
+
+# The game sends a dead character to /dead.asp on any page load. Every page
+# (main browser and side tabs) records that the moment it happens, so the bot
+# loop can notify and pause even if the action that hit it moved on.
+_dead_url = ""
+_dead_lock = threading.Lock()
+
+
+def _is_dead_url(url: str) -> bool:
+    try:
+        from urllib.parse import urlparse
+        return urlparse(url or "").path.lower().rstrip("/").endswith("/dead.asp")
+    except Exception:
+        return False
+
+
+def watch_dead_page(pg: Page):
+    """Flag a navigation of pg's main frame to dead.asp."""
+    if getattr(pg, "_bot_dead_watched", False):
+        return
+
+    def on_nav(frame):
+        try:
+            if frame != pg.main_frame:
+                return
+            url = frame.url
+        except Exception:
+            return
+        if _is_dead_url(url):
+            global _dead_url
+            with _dead_lock:
+                if not _dead_url:
+                    print(f"[browser] Landed on {url} — character is dead.")
+                _dead_url = url
+    try:
+        pg.on("framenavigated", on_nav)
+        pg._bot_dead_watched = True
+    except Exception:
+        pass
+
+
+def dead_page_seen() -> str:
+    """URL of the dead.asp page a tab landed on since the last clear, or ""."""
+    with _dead_lock:
+        return _dead_url
+
+
+def clear_dead_page():
+    global _dead_url
+    with _dead_lock:
+        _dead_url = ""
 
 
 def _watch_crashes(pg: Page):
