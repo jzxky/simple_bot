@@ -128,7 +128,9 @@ _CONTENT_RETRIES = 3
 def _content_with_retry(pg: Page, orig):
     for attempt in range(_CONTENT_RETRIES):
         try:
-            return orig()
+            html = orig()
+            beat()
+            return html
         except Exception as e:
             if attempt == _CONTENT_RETRIES - 1 or "is navigating" not in str(e):
                 raise
@@ -361,6 +363,97 @@ BROWSER_LOST_MARKERS = (
     "has been closed",
     "ERR_INSUFFICIENT_RESOURCES",
 )
+
+
+# ---------------------------------------------------------------------------
+# Stuck-call watchdog support. Some patchright calls (page.content(),
+# evaluate(), cookies()) have no timeout, so a Chrome that stops answering
+# can hold the bot thread forever. The bot thread calls beat() whenever it
+# gets something back from Chrome; bot.py's watchdog kills the main Chrome
+# when the thread has sat inside one browser call far too long, which makes
+# that call fail with "browser has been closed" and the usual restart runs.
+# ---------------------------------------------------------------------------
+
+_heartbeat = time.monotonic()
+
+
+def beat():
+    global _heartbeat
+    if _on_main_thread():
+        _heartbeat = time.monotonic()
+
+
+def beat_from_watchdog():
+    """Give the restart that follows a kill time before the next check."""
+    global _heartbeat
+    _heartbeat = time.monotonic()
+
+
+def since_heartbeat() -> float:
+    return time.monotonic() - _heartbeat
+
+
+def bot_thread_in_browser_call() -> bool:
+    """True when the bot thread is waiting on Chrome right now (patchright's
+    sync API parks the caller and runs its event loop on the same thread)."""
+    import sys
+    t = _main_thread
+    frame = sys._current_frames().get(t.ident) if t is not None and t.is_alive() else None
+    while frame is not None:
+        name = frame.f_code.co_filename.replace("\\", "/")
+        if "/patchright/" in name or "/asyncio/" in name:
+            return True
+        frame = frame.f_back
+    return False
+
+
+def _chrome_main_pids(profile_dir: str) -> "list[int]":
+    """PIDs of the top Chrome process(es) running on `profile_dir`."""
+    import subprocess
+    import sys
+    want = os.path.normcase(os.path.abspath(profile_dir))
+    rows = []
+    if sys.platform == "win32":
+        out = subprocess.run(
+            ["powershell", "-NoProfile", "-Command",
+             "Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | "
+             "ForEach-Object { \"$($_.ProcessId)`t$($_.CommandLine)\" }"],
+            capture_output=True, text=True, timeout=30,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+        rows = [line.split("\t", 1) for line in out.splitlines() if "\t" in line]
+    else:
+        out = subprocess.run(["ps", "-A", "-o", "pid=,args="], capture_output=True,
+                             text=True, timeout=10).stdout
+        rows = [line.strip().split(None, 1) for line in out.splitlines() if line.strip()]
+    pids = []
+    for row in rows:
+        if len(row) != 2 or not row[0].strip().isdigit():
+            continue
+        cmd = os.path.normcase(row[1])
+        if want in cmd and "--type=" not in cmd and "chrome" in cmd:
+            pids.append(int(row[0]))
+    return pids
+
+
+def kill_main_chrome() -> int:
+    """Force-close the main browser's Chrome (only the one on the bot's own
+    profile; side browsers and your own Chrome are left alone). Safe from any
+    thread. Returns how many processes were killed."""
+    import signal
+    import subprocess
+    import sys
+    killed = 0
+    for pid in _chrome_main_pids(PROFILE_DIR):
+        try:
+            if sys.platform == "win32":
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True,
+                               timeout=30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            else:
+                os.kill(pid, signal.SIGKILL)
+            killed += 1
+        except Exception as e:
+            print(f"[browser] Couldn't kill Chrome {pid}: {e}")
+    return killed
 
 
 def is_lost_error(err) -> bool:
@@ -600,6 +693,7 @@ def navigate(url: str) -> str:
     pg = page()
     _goto_with_retry(pg, url)
     record_nav_success()
+    beat()
     _wait_for_cloudflare_on(pg)
     if _on_main_thread():
         capture_if_watched(force=True)

@@ -104,6 +104,37 @@ _scheduler_snapshot: list = []
 _sched: "Scheduler | None" = None
 _state: "GameState | None" = None
 _stop_event = threading.Event()
+
+# A single browser call this long means Chrome stopped answering (calls like
+# page.content() have no timeout of their own). See browser.beat().
+STUCK_BROWSER_SECONDS = 300
+
+
+def _stuck_watchdog(state, stop: threading.Event):
+    """Runs beside the bot thread. When the bot thread has been inside one
+    browser call for STUCK_BROWSER_SECONDS, kill the main Chrome: the call then
+    fails as "browser closed" and the bot's normal browser restart takes over."""
+    seen = 0
+    while not stop.wait(15) and state.bot_running:
+        try:
+            if browser.since_heartbeat() < STUCK_BROWSER_SECONDS or not browser.bot_thread_in_browser_call():
+                seen = 0
+                continue
+            seen += 1
+            if seen < 2:          # two looks in a row, 15 s apart
+                continue
+            task = getattr(state, "current_task", "") or "no task"
+            mins = int(browser.since_heartbeat() // 60)
+            state.add_log(f"Bot stuck for {mins} min waiting on Chrome ({task}) — closing Chrome so it restarts.")
+            crash_report.capture("timeout", RuntimeError(f"Stuck in a browser call for {mins} min during {task}"),
+                                 state, task, with_page=False)
+            n = browser.kill_main_chrome()
+            if not n:
+                state.add_log("Couldn't find the bot's Chrome to close — restart the bot if it stays stuck.")
+            browser.beat_from_watchdog()
+            seen = 0
+        except Exception as e:
+            print(f"[bot] watchdog error: {e}")
 _pause_event = threading.Event()
 _reload_event = threading.Event()
 _cancel_snipe_event = threading.Event()
@@ -604,7 +635,11 @@ def _run(c: dict):
         _was_in_jail = False
         _loop_errors = 0
 
+        threading.Thread(target=_stuck_watchdog, args=(state, _stop_event),
+                         name="stuck-watchdog", daemon=True).start()
+
         while not _stop_event.is_set():
+            browser.beat()
             try:
                 # Side browser (snipe / separate-tab crimes / live view) asking for
                 # fresh cookies. Served even while paused.
