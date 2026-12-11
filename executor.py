@@ -1691,7 +1691,9 @@ def _parse_lawyer_defend_page(html: str) -> dict:
             suspect = cells[2].get_text(strip=True) if len(cells) > 2 else ""
             location = cells[3].get_text(strip=True) if len(cells) > 3 else ""
             if suspect and location and crime and suspect.lower() != "suspect" and location.lower() != "location":
-                all_cases.append({"suspect": suspect, "location": location, "crime": crime})
+                case_no = cells[0].get_text(strip=True)
+                all_cases.append({"id": case_no if case_no.isdigit() else "",
+                                  "suspect": suspect, "location": location, "crime": crime})
 
     return {"cases_by_city": cases_by_city, "defendable": defendable, "all_cases": all_cases}
 
@@ -1779,6 +1781,98 @@ def _lawyer_log_priority(defendable: list, law_cfg: dict, state):
         state.add_log(f"Lawyer: {len(hits)} priority target case(s) ({names}) defended first.")
 
 
+def _lawyer_refresh_clients(state):
+    """Re-read the client list when it is stale or the UI asked for it."""
+    import lawyer_clients
+    if not lawyer_clients.refresh_due():
+        return
+    lawyer_clients.mark_refreshed()
+    try:
+        _nav(_u("/court/lawyer.asp?display=clients"), state)
+        clients = lawyer_clients.parse_clients(browser.page().content())
+    except Exception as e:
+        state.add_log(f"Lawyer: could not read the client list: {e}")
+        return
+    if clients is None:
+        state.add_log("Lawyer: client list page had no client table.")
+        return
+    lawyer_clients.save(clients)
+    state.add_log(f"Lawyer: client list updated ({len(clients)} client(s)).")
+
+
+def _lawyer_case_sentence(case_id: str, state):
+    """Sentence hours of a case from its More info page (cached), or None."""
+    import lawyer_clients
+    known, hours = lawyer_clients.cached_sentence(case_id)
+    if known:
+        return hours
+    try:
+        _nav(_u(f"/court/lawyer.asp?display=moreinfo&id={case_id}"), state)
+        hours = lawyer_clients.parse_sentence_hours(browser.page().content())
+    except Exception as e:
+        state.add_log(f"Lawyer: could not read case #{case_id} details: {e}")
+        return None
+    lawyer_clients.cache_sentence(case_id, hours)
+    return hours
+
+
+_lawyer_filter_last_log = [()]
+
+
+def _lawyer_filter_clients(defendable: list, law_cfg: dict, state, log: bool = True) -> list:
+    """Drop cases of clients set to "don't defend", and cases with jail time
+    for clients set to "don't defend jail time cases". Checking jail time
+    loads the case's More info page once per case (then cached)."""
+    import lawyer_clients
+    skip = lawyer_clients.skip_names(law_cfg)
+    skip_jail = lawyer_clients.skip_jail_names(law_cfg)
+    if not skip and not skip_jail:
+        return defendable
+    kept, skipped, jailed = [], set(), set()
+    for cs in defendable:
+        suspect = (cs.get("suspect") or "").strip()
+        low = suspect.lower()
+        if low in skip:
+            skipped.add(suspect)
+            continue
+        if low in skip_jail:
+            hours = _lawyer_case_sentence(cs["id"], state)
+            if hours is None or hours > 0:
+                # Unreadable sentence counts as jail time: the rule is there
+                # to keep the lawyer off these cases.
+                jailed.add(suspect)
+                continue
+        kept.append(cs)
+    if log:
+        msgs = []
+        if skipped:
+            msgs.append(f"Lawyer: not defending client(s) {', '.join(sorted(skipped))}.")
+        if jailed:
+            msgs.append(f"Lawyer: skipping jail time case(s) for {', '.join(sorted(jailed))}.")
+        # Same skips every poll would flood the log: only log when they change.
+        key = tuple(msgs)
+        if key != _lawyer_filter_last_log[0]:
+            _lawyer_filter_last_log[0] = key
+            for m in msgs:
+                state.add_log(m)
+    return kept
+
+
+def _lawyer_counts_by_city(cases_by_city: dict, all_cases: list, law_cfg: dict) -> dict:
+    """Case counts per city minus cases the client rules rule out (known ones)."""
+    import lawyer_clients
+    if not lawyer_clients.skip_names(law_cfg) and not lawyer_clients.skip_jail_names(law_cfg):
+        return dict(cases_by_city)
+    out = dict(cases_by_city)
+    lower = {c.lower(): c for c in out}
+    for cs in all_cases or []:
+        if lawyer_clients.excluded(cs, law_cfg):
+            city = lower.get((cs.get("location") or "").lower())
+            if city:
+                out[city] = max(0, out[city] - 1)
+    return {c: n for c, n in out.items() if n > 0}
+
+
 def _lawyer_defend_one(defendable, state):
     blacklisted = _lawyer_blacklisted_ids()
     for target in defendable:
@@ -1848,19 +1942,22 @@ def handle_check_lawyer_cases(action: Action, state: GameState):
         return
 
     parsed = _lawyer_reparse(state)
-    cases_by_city = parsed["cases_by_city"]
+    c = _cfg.load()
+    law_cfg = c.get("case_work", {}).get("law", {})
+
+    _lawyer_refresh_clients(state)
+
     blacklisted = _lawyer_blacklisted_ids()
     defendable = [c for c in parsed["defendable"] if c["id"] not in blacklisted]
+    defendable = _lawyer_filter_clients(defendable, law_cfg, state)
+    cases_by_city = _lawyer_counts_by_city(parsed["cases_by_city"], parsed.get("all_cases", []), law_cfg)
 
     state.lawyer_cases_by_city = cases_by_city
     state.lawyer_case_details = parsed.get("all_cases", [])
 
     total = sum(cases_by_city.values())
-    if total == 0:
+    if total == 0 and not defendable:
         return
-
-    c = _cfg.load()
-    law_cfg = c.get("case_work", {}).get("law", {})
 
     if not defendable:
         best_city = _lawyer_best_travel_city(cases_by_city, state.current_city)
@@ -1904,6 +2001,7 @@ def handle_check_lawyer_cases(action: Action, state: GameState):
             _nav(_u("/court/lawyer.asp?display=defend"), state)
             parsed = _lawyer_reparse(state)
             local_defendable = [c for c in parsed["defendable"] if c["id"] not in _lawyer_blacklisted_ids()]
+            local_defendable = _lawyer_filter_clients(local_defendable, law_cfg, state, log=False)
 
             queue_size = len(local_defendable)
             used_24h = max(state.consumables_24h or 0, weed_base + weed_used)
@@ -1924,6 +2022,7 @@ def handle_check_lawyer_cases(action: Action, state: GameState):
             _nav(_u("/court/lawyer.asp?display=defend"), state)
             parsed = _lawyer_reparse(state)
             local_defendable = [c for c in parsed["defendable"] if c["id"] not in _lawyer_blacklisted_ids()]
+            local_defendable = _lawyer_filter_clients(local_defendable, law_cfg, state, log=False)
 
             _lawyer_sort_cases(local_defendable, law_cfg)
 
@@ -1941,7 +2040,7 @@ def handle_check_lawyer_cases(action: Action, state: GameState):
     # Final state update
     _nav(_u("/court/lawyer.asp?display=defend"), state)
     parsed = _lawyer_reparse(state)
-    state.lawyer_cases_by_city = parsed["cases_by_city"]
+    state.lawyer_cases_by_city = _lawyer_counts_by_city(parsed["cases_by_city"], parsed.get("all_cases", []), law_cfg)
     state.lawyer_case_details = parsed.get("all_cases", [])
 
     _refresh_state(state)

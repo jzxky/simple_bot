@@ -447,7 +447,8 @@ function showTab(id, btn) {
   const section = btn.closest(".tabs-card") || btn.closest(".card");
   if (section) {
     section.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
-    section.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+    // Only this tab bar's buttons: nested sub tabs (Journals, Lawyer) keep theirs.
+    (btn.parentElement || section).querySelectorAll(":scope > .tab-btn").forEach(b => b.classList.remove("active"));
   }
   document.getElementById(id).classList.add("active");
   btn.classList.add("active");
@@ -557,6 +558,8 @@ function _buildPayload() {
     law_weed_queue_threshold: (document.getElementById("law_weed_queue_threshold")||{value:1}).value,
     law_prioritize_friendly: (document.getElementById("law_prioritize_friendly")||{checked:false}).checked,
     law_priority_targets: _getLawPriorityTargets(),
+    law_client_skip: _lawClientList("skip"),
+    law_client_skip_jail: _lawClientList("skipJail"),
     law_travel_guard: (document.getElementById("law_travel_guard")||{checked:false}).checked,
     law_auto_travel: (document.getElementById("law_auto_travel")||{checked:false}).checked,
     hospital_tasks: _serializePriorityTable("hospital-priority-body"),
@@ -3644,7 +3647,7 @@ function updateCaseWorkSection(occupation) {
   document.getElementById("cw-engineering").style.display = isEngineering ? "" : "none";
   document.getElementById("cw-banking").style.display = isBanking ? "" : "none";
   document.getElementById("cw-law").style.display = isLaw ? "" : "none";
-  document.getElementById("cw-law-summary").style.display = isLaw ? "" : "none";
+  document.getElementById("cw-law-summary").style.display = isLaw && _lawSub === "settings" ? "" : "none";
   if (isLaw) renderLawyerCaseSummary();
   var lcRow = document.querySelector('#smart-travel-priority-body tr[data-item="lawyer_cases"]');
   if (lcRow) lcRow.style.display = isLaw ? "" : "none";
@@ -3857,6 +3860,22 @@ function lawPriHideAc() {
   _lawPriAcIdx = -1;
 }
 
+function _appendLawPriorityRow(name) {
+  const list = document.getElementById("law_priority_list");
+  if (!list) return;
+  const tr = document.createElement("tr");
+  tr.className = "law-priority-item";
+  tr.dataset.name = name;
+  const td1 = document.createElement("td");
+  td1.style.padding = "3px 12px 3px 0";
+  td1.textContent = name;
+  const td2 = document.createElement("td");
+  td2.style.padding = "3px 0";
+  td2.innerHTML = '<button type="button" class="btn-danger-sm" onclick="removeLawPriorityTarget(this)" style="font-size:0.75rem;padding:1px 6px">✕</button>';
+  tr.append(td1, td2);
+  list.appendChild(tr);
+}
+
 function addLawPriorityTarget() {
   const inp = document.getElementById("law_priority_name");
   if (!inp) return;
@@ -3872,18 +3891,7 @@ function addLawPriorityTarget() {
   if (_getLawPriorityTargets().some(n => n.toLowerCase() === name.toLowerCase())) {
     return _setSellHint("law_priority_hint", `${name} is already a priority target.`, "");
   }
-  const list = document.getElementById("law_priority_list");
-  const tr = document.createElement("tr");
-  tr.className = "law-priority-item";
-  tr.dataset.name = name;
-  const td1 = document.createElement("td");
-  td1.style.padding = "3px 12px 3px 0";
-  td1.textContent = name;
-  const td2 = document.createElement("td");
-  td2.style.padding = "3px 0";
-  td2.innerHTML = '<button type="button" class="btn-danger-sm" onclick="removeLawPriorityTarget(this)" style="font-size:0.75rem;padding:1px 6px">✕</button>';
-  tr.append(td1, td2);
-  list.appendChild(tr);
+  _appendLawPriorityRow(name);
   _setSellHint("law_priority_hint", "", "");
   autoSave();
 }
@@ -3892,6 +3900,133 @@ function removeLawPriorityTarget(btn) {
   const item = btn.closest(".law-priority-item");
   if (item) item.remove();
   autoSave();
+}
+
+// ── Lawyer clients sub tab ───────────────────────────────────────────────────
+
+var _lawSub = "settings";
+let _lawClientRules = null;   // {skip: [names], skipJail: [names]} from config, kept in step with toggles
+let _lawClientsData = null;   // last /api/lawyer/clients answer
+let _lawClientsPoll = null;
+
+function _lawClientRulesInit() {
+  if (_lawClientRules) return _lawClientRules;
+  const el = document.getElementById("cw-law-clients");
+  const read = k => { try { return JSON.parse(el && el.dataset[k] || "[]") || []; } catch (e) { return []; } };
+  _lawClientRules = {skip: read("skip"), skipJail: read("skipJail")};
+  return _lawClientRules;
+}
+
+function _lawClientList(kind) {
+  return _lawClientRulesInit()[kind].slice();
+}
+
+function _lawHas(list, name) {
+  const n = name.toLowerCase();
+  return list.some(x => x.toLowerCase() === n);
+}
+
+function lawSubTab(tab) {
+  _lawSub = tab;
+  document.getElementById("cw-law-sub-settings").classList.toggle("active", tab === "settings");
+  document.getElementById("cw-law-sub-clients").classList.toggle("active", tab === "clients");
+  document.getElementById("cw-law-settings").style.display = tab === "settings" ? "" : "none";
+  document.getElementById("cw-law-clients").style.display = tab === "clients" ? "" : "none";
+  const law = document.getElementById("cw-law");
+  const summary = document.getElementById("cw-law-summary");
+  if (summary) summary.style.display = tab === "settings" && law && law.style.display !== "none" ? "" : "none";
+  if (tab === "clients") lawClientsLoad();
+}
+
+function lawClientsLoad() {
+  return fetch("/api/lawyer/clients").then(r => r.json()).then(d => {
+    _lawClientsData = d;
+    renderLawClients();
+    return d;
+  }).catch(() => {
+    const body = document.getElementById("law-clients-body");
+    if (body && !_lawClientsData) body.innerHTML = '<tr><td colspan="6" style="color:var(--muted)">Could not load the client list.</td></tr>';
+  });
+}
+
+function _lawToggleCell(kind, name, checked, disabled, title) {
+  return `<td class="law-cl-toggle"><label class="toggle-label" title="${escHtml(title)}"><input type="checkbox" data-kind="${kind}" data-name="${escHtml(name)}"` +
+    `${checked ? " checked" : ""}${disabled ? " disabled" : ""} onchange="lawClientToggle(this)"><span class="toggle"></span></label></td>`;
+}
+
+function renderLawClients() {
+  const body = document.getElementById("law-clients-body");
+  const upd = document.getElementById("law-clients-updated");
+  if (!body || !_lawClientsData) return;
+  const d = _lawClientsData;
+  if (upd) upd.textContent = d.updated_at ? "Updated " + new Date(d.updated_at * 1000).toLocaleString() : "";
+  const clients = d.clients || [];
+  if (!clients.length) {
+    body.innerHTML = `<tr><td colspan="6" style="color:var(--muted)">${d.updated_at ? "No clients have added you." :
+      "No client list yet. It is read the next time the bot checks lawyer cases" + (d.running ? "." : " (start the bot, or press Refresh while it runs).")}</td></tr>`;
+    return;
+  }
+  const rules = _lawClientRulesInit();
+  const pri = _getLawPriorityTargets();
+  body.innerHTML = clients.map(c => {
+    const skip = _lawHas(rules.skip, c.name);
+    return `<tr${skip ? ' class="law-cl-off"' : ""}><td>${escHtml(c.name)}</td><td>${escHtml(c.fee || "")}</td>` +
+      `<td style="text-align:center">${c.cases ? c.cases : "-"}</td>` +
+      _lawToggleCell("skip", c.name, skip, false, "Never defend this client's cases") +
+      _lawToggleCell("skipJail", c.name, _lawHas(rules.skipJail, c.name), skip, "Skip this client's cases that carry jail time") +
+      _lawToggleCell("priority", c.name, _lawHas(pri, c.name), skip, "Defend this client's cases first") + `</tr>`;
+  }).join("");
+}
+
+function lawClientToggle(input) {
+  const name = input.dataset.name;
+  const kind = input.dataset.kind;
+  if (kind === "priority") {
+    if (input.checked) {
+      if (!_lawHas(_getLawPriorityTargets(), name)) _appendLawPriorityRow(name);
+    } else {
+      document.querySelectorAll("#law_priority_list .law-priority-item").forEach(tr => {
+        if (tr.dataset.name.toLowerCase() === name.toLowerCase()) tr.remove();
+      });
+    }
+  } else {
+    const rules = _lawClientRulesInit();
+    const list = rules[kind].filter(x => x.toLowerCase() !== name.toLowerCase());
+    if (input.checked) list.push(name);
+    rules[kind] = list;
+  }
+  autoSave();
+  renderLawClients();
+}
+
+function lawClientsRefresh() {
+  const btn = document.getElementById("law-clients-refresh");
+  if (btn) btn.disabled = true;
+  const before = _lawClientsData ? _lawClientsData.updated_at : 0;
+  fetch("/api/lawyer/clients/refresh", {method: "POST"}).then(r => r.json()).then(d => {
+    if (!d.running) {
+      _setSellHint("law-clients-hint", "The bot is stopped. The list is read the next time it checks lawyer cases.", "");
+      if (btn) btn.disabled = false;
+      return;
+    }
+    _setSellHint("law-clients-hint", "Asked the bot to read the client list on its next lawyer check…", "");
+    let tries = 0;
+    clearInterval(_lawClientsPoll);
+    _lawClientsPoll = setInterval(() => {
+      tries++;
+      lawClientsLoad().then(d2 => {
+        const done = d2 && d2.updated_at && d2.updated_at !== before;
+        if (done || tries >= 12) {
+          clearInterval(_lawClientsPoll);
+          if (btn) btn.disabled = false;
+          _setSellHint("law-clients-hint", done ? "" : "The bot hasn't read the list yet. It will on its next lawyer check.", "");
+        }
+      });
+    }, 10000);
+  }).catch(() => {
+    _setSellHint("law-clients-hint", "Request failed.", "bad");
+    if (btn) btn.disabled = false;
+  });
 }
 
 function _getLawPriorityTargets() {
