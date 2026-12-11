@@ -2909,7 +2909,7 @@ def handle_automation_queue(action: Action, state: GameState):
                 res["next_poll"] = am.next_poll_seconds(st["queued"], st["seconds"])
                 res["last_status"] = "active"
                 return
-            if hold and not active:
+            if hold and not active and res.get("held"):
                 res["next_poll"] = 60
                 return
 
@@ -2956,10 +2956,20 @@ def handle_automation_queue(action: Action, state: GameState):
     if hold:
         if pg["status"] == "active" and "pause" in pg["hero_actions"]:
             pg = _automation_submit(page, f"{_automation_form('pause')} button[type='submit']", state)
-            state.add_log(f"{label}: paused the automations queue to keep the action timer free.")
-            res["paused_by_bot"] = True
+            why = "for Auto Jail Time" if state.auto_jail_hold else "to keep the action timer free"
+            if pg["status"] == "active":
+                state.add_log(f"{label}: couldn't pause the automations queue {why}"
+                              + (f" — {pg['flash'][1]}" if pg["flash"][1] else "") + ". Retrying in 1 minute.")
+                res["held"] = True  # retried on the 1-minute poll, not every scheduler tick
+            else:
+                state.add_log(f"{label}: paused the automations queue {why}.")
+                res["paused_by_bot"] = True
+                res["held"] = True
+        else:
+            res["held"] = True
         res["next_poll"] = 60
         return
+    res["held"] = False
 
     if pg["queued"] <= am.REFILL_AT:
         count = min(batch - pg["queued"], pg["max_add"] or am.QUEUE_CAP)
@@ -2994,7 +3004,8 @@ def handle_automation_queue(action: Action, state: GameState):
             and (res.get("paused_by_bot") or (state.in_home_city() and not state.in_jail))):
         pg = _automation_submit(page, f"{_automation_form(resume)} button[type='submit']", state)
         if pg["status"] == "active":
-            state.add_log(f"{label}: resumed the automations queue.")
+            state.add_log(f"{label}: resumed the automations queue"
+                          + (" (action timer hold released)." if res.get("paused_by_bot") else "."))
         elif not res.get("resume_failed"):
             state.add_log(f"{label}: tried to resume the automations queue — "
                           f"{pg['flash'][1] or pg['blocker'] or 'it is still not running'}.")
