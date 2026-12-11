@@ -2851,6 +2851,7 @@ function pollStatus() {
       // On login (transition to logged_in), refresh the auto-jail partner list
       // now that own occupation/home city are known.
       if (d.logged_in && !_botState.logged_in) loadAutoJailPartners();
+      renderActionHold(d.action_hold_secs || 0, !!d.hold_action_timer);
       _botState = {
         logged_in: !!d.logged_in, in_jail: !!d.in_jail, in_hospital: !!d.in_hospital,
         action_ready: !!d.action_ready, hold_action_timer: !!d.hold_action_timer,
@@ -4846,6 +4847,31 @@ function submitJbPlan() {
     body: JSON.stringify({target, partner, hold_action_timer: hold}),
   }).then(r => r.json()).then(d => {
     if (d.error) alert(d.error);
+  });
+}
+
+let _actionHoldSecs = 0;
+
+function renderActionHold(secs, held) {
+  _actionHoldSecs = secs || 0;
+  const status = document.getElementById("action-hold-status");
+  const btn = document.getElementById("action-hold-btn");
+  if (!status || !btn) return;
+  if (_actionHoldSecs > 0) {
+    const m = Math.floor(_actionHoldSecs / 60), s = _actionHoldSecs % 60;
+    status.textContent = `Actions held, ${m}m ${String(s).padStart(2, "0")}s left`;
+    btn.textContent = "Resume";
+  } else {
+    status.textContent = held ? "Action timer held (jail break)" : "Actions running";
+    btn.textContent = "Hold 30 min";
+  }
+}
+
+function toggleActionHold() {
+  const url = _actionHoldSecs > 0 ? "/tasks/action_resume" : "/tasks/action_hold";
+  fetch(url, {method: "POST"}).then(r => r.json()).then(d => {
+    if (d.error) { alert(d.error); return; }
+    renderActionHold(url.endsWith("hold") ? 1800 : 0, url.endsWith("hold"));
   });
 }
 

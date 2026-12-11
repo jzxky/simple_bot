@@ -1196,6 +1196,7 @@ def status():
         "jail_consumables": s.jail_consumables,
         "jail_release_secs": s.jail_release_secs,
         "hold_action_timer": s.hold_action_timer,
+        "action_hold_secs": max(0, int(s.manual_hold_until - __import__("time").time())) if s.manual_hold_until else 0,
         "in_hospital": s.in_hospital,
         "cs_sentence": s.cs_sentence,
         "agg_fail_count": s.agg_fail_count(),
@@ -1431,6 +1432,22 @@ def tasks_jailbreak_plan():
     if not partner:
         return jsonify({"error": "Partner is required."}), 400
     bot.request_jailbreak_plan(target, partner, hold)
+    return jsonify({"ok": True})
+
+
+@app.route("/tasks/action_hold", methods=["POST"])
+def tasks_action_hold():
+    if not bot.is_running():
+        return jsonify({"error": "Bot must be running."}), 400
+    bot.hold_actions()
+    return jsonify({"ok": True})
+
+
+@app.route("/tasks/action_resume", methods=["POST"])
+def tasks_action_resume():
+    if not bot.is_running():
+        return jsonify({"error": "Bot must be running."}), 400
+    bot.resume_actions()
     return jsonify({"ok": True})
 
 

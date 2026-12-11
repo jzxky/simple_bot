@@ -107,6 +107,10 @@ class GameState:
     # True while hold_action_timer was set by Auto Jail Time waiting to plan a
     # break (as opposed to a manual hold from the jailbreak plan UI).
     auto_jail_hold: bool = False
+    # Wall-clock time a "Hold 30 min" from Income > Actions ends (0 = none).
+    # While set, hold_action_timer is kept on so no action-timer task (or the
+    # automations queue) takes the timer.
+    manual_hold_until: float = 0.0
     vehicle_health: "int | None" = None
     flight_departs_at: "float | None" = None
     char_history_updated_at: float = 0.0

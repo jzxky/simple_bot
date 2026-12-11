@@ -876,6 +876,10 @@
             Enable Actions
             <label class="toggle-label"><input type="checkbox" id="action_enabled" {% if config.action.enabled or config.get('away_action', {}).get('enabled') %}checked{% endif %} onchange="autoSave(); _updateIncomeTabColors()"><span class="toggle"></span></label>
           </label>
+          <div class="setting-row" id="action-hold-row">
+            <span id="action-hold-status">Actions running</span>
+            <button type="button" class="btn btn-sm" id="action-hold-btn" onclick="toggleActionHold()">Hold 30 min</button>
+          </div>
           <hr class="stat-divider">
           <h3>Home City</h3>
           <div class="setting-row">
