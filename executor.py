@@ -3377,11 +3377,42 @@ def handle_university(action: Action, state: GameState):
                 state.add_log(f"University: study failed — {fail_msg}")
                 action_log.record(state, "university", "study", "fail", target=studying, message=fail_msg)
                 return
-            action_log.record(state, "university", "study", "success", target=studying,
-                              message=ok_div.get_text(' ', strip=True) if ok_div else "")
+            # "You have studied further towards your Science degree! (6 of 15 studies)"
+            holder = soup2.find("div", id="study_holder")
+            holder_text = holder.get_text(" ", strip=True) if holder else ""
+            prog = _re.search(r"towards your (\w+) degree.*?\((\d+)\s+of\s+(\d+)\s+stud",
+                              holder_text, _re.I | _re.S)
+            if prog:
+                p_name = prog.group(1).capitalize()
+                p_name = next((d for d in _DEGREES if d.lower() == p_name.lower()), p_name)
+                p_done, p_total = int(prog.group(2)), int(prog.group(3))
+                studying = studying or p_name
+                c = cfg.load()
+                c.setdefault("university", {})["progress"] = {
+                    "degree": p_name, "done": p_done, "total": p_total}
+                cfg.save(c)
+                msg = f"{p_name} {p_done}/{p_total} studies"
+                action_log.record(state, "university", "study", "success", target=p_name, message=msg)
+                state.add_log(f"University: studied {p_name} ({p_done} of {p_total} studies).")
+                if p_done < p_total:
+                    return
+            else:
+                action_log.record(state, "university", "study", "success", target=studying,
+                                  message=ok_div.get_text(' ', strip=True) if ok_div else "")
             result = f" — {ok_div.get_text(' ', strip=True)}" if ok_div else ""
             page_text = soup2.get_text(" ").lower()
-            if any(w in page_text for w in ("congratulations", "completed", "graduated", "degree awarded")):
+            if prog:
+                # Final study of the degree (N of N): mark it completed.
+                c = cfg.load()
+                completed = c.setdefault("university", {}).setdefault("completed", [])
+                if p_name not in completed:
+                    completed.append(p_name)
+                c["university"].pop("progress", None)
+                cfg.save(c)
+                state.add_log(f"University: completed {p_name} degree.")
+                action_log.record(state, "university", "degree", "success", target=p_name,
+                                  message=f"Completed {p_name} degree")
+            elif any(w in page_text for w in ("congratulations", "completed", "graduated", "degree awarded")):
                 degree_match = _re.search(r"degree in (\w+)", page_text, _re.I)
                 completed_name = degree_match.group(1).capitalize() if degree_match else None
                 if completed_name:
