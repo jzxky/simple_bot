@@ -3394,34 +3394,28 @@ def handle_university(action: Action, state: GameState):
                 msg = f"{p_name} {p_done}/{p_total} studies"
                 action_log.record(state, "university", "study", "success", target=p_name, message=msg)
                 state.add_log(f"University: studied {p_name} ({p_done} of {p_total} studies).")
-                if p_done < p_total:
-                    return
+                return
             else:
                 action_log.record(state, "university", "study", "success", target=studying,
                                   message=ok_div.get_text(' ', strip=True) if ok_div else "")
             result = f" — {ok_div.get_text(' ', strip=True)}" if ok_div else ""
             page_text = soup2.get_text(" ").lower()
-            if prog:
-                # Final study of the degree (N of N): mark it completed.
-                c = cfg.load()
-                completed = c.setdefault("university", {}).setdefault("completed", [])
-                if p_name not in completed:
-                    completed.append(p_name)
-                c["university"].pop("progress", None)
-                cfg.save(c)
-                state.add_log(f"University: completed {p_name} degree.")
-                action_log.record(state, "university", "degree", "success", target=p_name,
-                                  message=f"Completed {p_name} degree")
-            elif any(w in page_text for w in ("congratulations", "completed", "graduated", "degree awarded")):
+            if any(w in page_text for w in ("congratulations", "completed", "graduated", "degree awarded")):
                 degree_match = _re.search(r"degree in (\w+)", page_text, _re.I)
                 completed_name = degree_match.group(1).capitalize() if degree_match else None
+                if not completed_name:
+                    # Final study page doesn't show "(N of M studies)"; fall back
+                    # to the degree we last saw progress for.
+                    completed_name = (cfg.load().get("university", {})
+                                      .get("progress", {}).get("degree")) or None
                 if completed_name:
                     canonical = next((d for d in _DEGREES if d.lower() == completed_name.lower()), completed_name)
                     c = cfg.load()
                     completed = c.setdefault("university", {}).setdefault("completed", [])
                     if canonical not in completed:
                         completed.append(canonical)
-                        cfg.save(c)
+                    c["university"].pop("progress", None)
+                    cfg.save(c)
                     state.add_log(f"University: completed {canonical} degree{result or '.'}")
                     action_log.record(state, "university", "degree", "success", target=canonical,
                                       message=f"Completed {canonical} degree")
