@@ -117,6 +117,13 @@ class GameState:
     in_hospital: bool = False
     hospital_release_at: "float | None" = None
     cs_sentence: int = 0      # community services still owed as agg-crime punishment
+    # Agg crimes the game offers on agcrime.asp (config names, "torch" not
+    # "torchbusiness"), read whenever that page loads. Kept apart for the home
+    # city and away, since the list can differ. None = not seen yet.
+    aggs_home: "list | None" = None
+    aggs_home_at: float = 0.0
+    aggs_away: "list | None" = None
+    aggs_away_at: float = 0.0
     online_players: set = field(default_factory=set)   # all usernames in whosonlinecell
     local_players: set = field(default_factory=set)    # subset with * (same city as bot)
     jail_players: set = field(default_factory=set)     # usernames flagged in jail (jail class)
@@ -197,6 +204,25 @@ class GameState:
 
 def _parse_money(text: str) -> int:
     return int(re.sub(r'[^0-9]', '', text) or 0)
+
+
+AGG_RADIO_TO_CRIME = {"torchbusiness": "torch"}
+AGG_CRIME_TO_RADIO = {v: k for k, v in AGG_RADIO_TO_CRIME.items()}
+
+
+def _record_agg_list(soup, url: str, s: "GameState"):
+    """On agcrime.asp's crime list, remember which agg crimes are offered,
+    for the city the character is in (home vs away)."""
+    if "/income/agcrime.asp" not in (url or "") or not s.current_city:
+        return
+    values = [i.get("value", "") for i in soup.select("input[name='agcrime']")]
+    values = [AGG_RADIO_TO_CRIME.get(v, v) for v in values if v]
+    if not values:
+        return  # target-entry step or an error page, not the list
+    if s.in_home_city():
+        s.aggs_home, s.aggs_home_at = values, _time.time()
+    else:
+        s.aggs_away, s.aggs_away_at = values, _time.time()
 
 
 def parse_state(html: str, url: str, existing: GameState) -> GameState:
@@ -476,5 +502,7 @@ def parse_state(html: str, url: str, existing: GameState) -> GameState:
 
     # Login state
     s.logged_in = url.rstrip("/") != urls.BASE_URL + "/default.asp"
+
+    _record_agg_list(soup, url, s)
 
     return s

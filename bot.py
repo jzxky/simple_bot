@@ -33,6 +33,7 @@ from tasks.career_training import CareerTrainingTask
 from tasks.university import UniversityTask
 from tasks.fire_duties import FireDutiesTask
 from tasks.business_collect import BusinessCollectTask
+from tasks.agg_list_poll import AggListPollTask
 from tasks.drug_manufacturing import DrugManufacturingTask
 from tasks.case_work import HospitalCaseWorkTask, EngineeringCaseWorkTask, FireCaseWorkTask, BankingCaseWorkTask, LawyerCaseWorkTask
 from tasks.away_action import AwayActionTask
@@ -450,6 +451,7 @@ def _build_scheduler(c: dict, old_sched: Scheduler = None, state: GameState = No
     sched.add(CasinoTask())
     sched.add(BankingInvestTask())
     sched.add(BusinessCollectTask())
+    sched.add(AggListPollTask())
     sched.add(SmartTravelTask())
     sched.add(OnlineAgeTask())
     global _bionics_task, _weapon_store_task, _drug_store_task

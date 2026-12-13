@@ -438,6 +438,27 @@ function updateActionWarnings() {
   }
 }
 
+// Show only the agg crimes the game offers (read from agcrime.asp by the bot):
+// `offered` null = not known (bot off / not read yet) -> show every crime. The
+// selected crime stays visible, marked, so a save never changes it silently.
+function _filterAggSelect(id, offered) {
+  const sel = document.getElementById(id);
+  if (!sel) return;
+  for (const opt of sel.options) {
+    if (opt.dataset.label == null) opt.dataset.label = opt.textContent;
+    const ok = !Array.isArray(offered) || offered.includes(opt.value);
+    const keep = ok || opt.value === sel.value;
+    opt.hidden = !keep;
+    opt.disabled = !keep;
+    opt.textContent = ok ? opt.dataset.label : opt.dataset.label + " (not available)";
+  }
+}
+
+function _filterAggSelects(home, away) {
+  _filterAggSelect("primary_crime", home);
+  _filterAggSelect("away_crime", away);
+}
+
 function toggleAwayCrime() {
   const primary = document.getElementById("primary_crime").value;
   document.getElementById("away_crime_row").style.display = primary === "hack" ? "" : "none";
@@ -2724,6 +2745,8 @@ function pollStatus() {
 
       const cancelBtn = document.getElementById("cancel-snipe-btn");
       if (cancelBtn) cancelBtn.style.display = (d.running && !d.paused && (d.snipe_active || d.current_task === "Snipe Top Job")) ? "inline-block" : "none";
+
+      _filterAggSelects(d.aggs_home, d.aggs_away);
 
       const cancelAggBtn = document.getElementById("cancel-agg-btn");
       if (cancelAggBtn) {
