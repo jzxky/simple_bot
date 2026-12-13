@@ -46,6 +46,7 @@ NOTIFICATION_EVENTS = [
     ("targets_exhausted",   "Crime targets exhausted"),
     ("mhs_protected",       "MHS Protection Attempt"),
     ("protection_dropped",  "Protection dropped (now vulnerable)"),
+    ("lawyer_quit",         "Personal lawyer quit (and who was hired)"),
     ("warrants_outstanding", "Outstanding warrants (travel blocked)"),
     ("drug_stock_travel_block", "Carrying drug house stock (travel blocked)"),
     ("agg_not_available",   "Agg crime not available"),
@@ -62,7 +63,7 @@ NOTIFICATION_STORES = [("Bionics", "bionics"), ("Weapons", "weapon_store"), ("Dr
 NOTIFICATION_STORE_KINDS = [("In stock", "in_stock"), ("Bought", "purchased"), ("Restock", "restock")]
 NOTIFICATION_GROUPS = [
     ("Career",         ["promotion_success", "auto_promo", "promo_forum_post"]),
-    ("Account & jail", ["session_expired", "jailed", "warrants_outstanding", "mhs_protected", "protection_dropped", "discord_change"]),
+    ("Account & jail", ["session_expired", "jailed", "warrants_outstanding", "mhs_protected", "protection_dropped", "lawyer_quit", "discord_change"]),
     ("Crimes & earns", ["targets_exhausted", "agg_not_available", "agg_missing_item", "dog_trains_unavailable", "no_available_earns", "earn_crime_blocked"]),
 ]
 
@@ -610,6 +611,7 @@ def _apply_payload(c: dict, data: dict) -> dict:
     c.setdefault("misc", {})
     c["misc"]["logout_on_stop"] = data.get("logout_on_stop", True)
     c["misc"]["relog_on_session_expire"] = data.get("relog_on_session_expire", True)
+    c["misc"]["auto_hire_lawyer"] = data.get("auto_hire_lawyer", True)
     c["misc"]["scheduled_browser_restart"] = data.get("scheduled_browser_restart", True)
     try:
         c["misc"]["browser_restart_hours"] = max(1, int(data.get("browser_restart_hours", 24)))

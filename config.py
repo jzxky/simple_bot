@@ -82,7 +82,8 @@ DEFAULT_CONFIG = {
         "show_scheduler": False,
         "debug_logging": False,
         "show_timers_row": True,
-        "screenshot_errors": False
+        "screenshot_errors": False,
+        "auto_hire_lawyer": True
     },
     "event_boss": {
         "enabled": False,
@@ -351,6 +352,7 @@ DEFAULT_CONFIG = {
         "targets_exhausted":   False,
         "mhs_protected":       True,
         "protection_dropped":  True,
+        "lawyer_quit":         True,
         "warrants_outstanding": True,
         "agg_not_available":   True,
         "agg_missing_item":    True,

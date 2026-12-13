@@ -232,6 +232,9 @@ def dispatch_journal_action(entry: dict, state: GameState):
         if cfg.load().get("notifications", {}).get("protection_dropped", True):
             state.push_notification("protection_dropped",
                                     "Protection dropped: you are now vulnerable (reached the top 75% of the game's strength).")
+    if entry.get("title") == "Lawyer Quit":
+        from tasks.lawyer_rehire import handle_quit_journal
+        handle_quit_journal(entry, state)
     if entry.get("title") == "REPAIRS":
         if "completed the repairs on your vehicle" in entry.get("text", "").lower():
             if _repair_complete_queue is not None:
