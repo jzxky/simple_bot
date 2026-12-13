@@ -2246,6 +2246,10 @@
               <label class="inline-toggle setting-row">Sync groups
                 <label class="toggle-label"><input type="checkbox" id="sync_groups" {% if _sync.get('sync_groups', True) %}checked{% endif %} onchange="autoSave()"><span class="toggle"></span></label>
               </label>
+              <label class="inline-toggle setting-row">Share crash reports with the hub
+                <label class="toggle-label"><input type="checkbox" id="sync_share_crash_reports" {% if _sync.get('share_crash_reports', False) %}checked{% endif %} {% if remote_session %}disabled{% endif %} onchange="autoSave()"><span class="toggle"></span></label>
+              </label>
+              <p class="setting-note">Helps fix bugs: when the bot saves a crash report (Chrome crash, page timeout, an error in a task), a copy goes to the hub's admins. It holds the error, the bot version, what the bot was doing, the page name and the last 40 log lines. Your game email, password, PIN, API key, cookies, email addresses, your character's name and your folder names are removed first, and no screenshots or page contents are sent. Off by default; it can only be changed on this computer.</p>
             </div>
             <div class="settings-group player-hub-only" style="grid-column: 1 / -1{% if not _server %};display:none{% endif %}">
               <h3>

@@ -5,7 +5,9 @@ Chrome crashed, the driver died or a page timed out, for troubleshooting.
 Each report is a folder under logs/crash_reports/<time>_<kind>/ holding
 report.txt (error, URL, memory, Chrome processes, recent log lines) and, when
 the page still answers, page.png and page.html. A one-line summary also goes
-to the bot log so it shows in the UI.
+to the bot log so it shows in the UI. When the owner turned on "Share crash
+reports with the hub", a scrubbed copy is queued for Player Hub too
+(crash_share.py).
 
 Bot thread only for the page parts (patchright objects are thread-bound).
 Never raises: diagnostics must not make a bad situation worse.
@@ -26,7 +28,7 @@ REPORTS_DIR = os.path.join(paths.data_dir(), "logs", "crash_reports")
 KEEP_REPORTS = 40
 # Per kind: a crash loop or a run of timeouts shouldn't write a report every tick.
 _MIN_GAP = {"crash": 30.0, "restart_failed": 30.0, "timeout": 300.0,
-            "task_error": 60.0, "loop_error": 60.0}
+            "task_error": 60.0, "loop_error": 60.0, "thread_error": 60.0}
 _last_by_kind: "dict[str, float]" = {}
 _lock = threading.Lock()
 # Recent tab crashes seen through the page "crash" event (time, url).
@@ -208,9 +210,22 @@ def capture(kind: str, error, state=None, action: str = "", with_page: bool = Tr
         with open(os.path.join(folder, "report.txt"), "w", encoding="utf-8") as f:
             f.write("\n".join(lines) + "\n")
         _prune()
+        shared = False
+        try:
+            import crash_share
+            shared = crash_share.queue(kind, error, state, action, {
+                "page": url, "resources": summary,
+                "browser_uptime_s": int(browser.uptime_seconds()),
+                "restart_streak": browser.restart_streak(),
+                "nav_failures": browser._nav_fail_count,
+                "threads": sorted(t.name for t in threading.enumerate()),
+                "recent_tab_crashes": [f"{t} {crash_share._page_path(u)}" for t, u in tab_crashes],
+            })
+        except Exception:
+            pass
         if state is not None:
             rel = os.path.relpath(folder, paths.data_dir())
-            state.add_log(f"Crash report saved to {rel} — {summary}.")
+            state.add_log(f"Crash report saved to {rel}{' and queued for the hub' if shared else ''} — {summary}.")
         return folder
     except Exception as e:
         print(f"[crash_report] Could not write report: {e}")

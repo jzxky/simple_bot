@@ -642,6 +642,7 @@ def _apply_payload(c: dict, data: dict) -> dict:
     c["sync"]["sync_online_time"] = data.get("sync_online_time", True)
     c["sync"]["sync_lists"]       = data.get("sync_lists", True)
     c["sync"]["sync_groups"]      = data.get("sync_groups", True)
+    c["sync"]["share_crash_reports"] = bool(data.get("sync_share_crash_reports", c["sync"].get("share_crash_reports", False)))
 
     c.setdefault("character_history", {})
     c["character_history"]["enabled"] = data.get("char_history_enabled", False)
@@ -3283,6 +3284,8 @@ def run():
     port = int(_cfg.get_env_var("UI_PORT", "8080"))
     load_plugins()
     remote_control.start()
+    import crash_share
+    crash_share.start()
     if "--start-bot" in sys.argv:
         # Restarted (e.g. after an update) while the bot was running: start it again.
         import threading as _threading

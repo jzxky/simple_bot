@@ -303,6 +303,7 @@ DEFAULT_CONFIG = {
         "enabled": False,
         "server_url": "",
         "api_key": "",
+        "share_crash_reports": False,
         "client_id": "",
         "interval_minutes": 2,
         "sync_online_time": True,
