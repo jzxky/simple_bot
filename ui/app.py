@@ -9,7 +9,7 @@ import subprocess
 if not getattr(sys, "frozen", False):
     sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
-from flask import Flask, render_template, request, jsonify, abort, send_file, session, redirect, url_for
+from flask import Flask, render_template, request, jsonify, abort, send_file, session, redirect, url_for, g
 import config as cfg
 import bot
 import paths
@@ -115,6 +115,15 @@ DISCORD_ROUTES = {
     ("POST", "/pause"): "Bot paused",
     ("POST", "/resume"): "Bot resumed",
 }
+# Settings pages and quick commands (panel_schema.py); their notification
+# text says what changed.
+DISCORD_PREFIXES = (("GET", "/api/panel/"), ("POST", "/api/panel/"))
+
+
+def _discord_allowed_route() -> bool:
+    if (request.method, request.path) in DISCORD_ROUTES:
+        return True
+    return any(request.method == m and request.path.startswith(p) for m, p in DISCORD_PREFIXES)
 
 
 def _discord_gate():
@@ -122,7 +131,7 @@ def _discord_gate():
     if not cfg.load().get("remote", {}).get("allow_discord", False):
         return jsonify({"error": "Discord control is off on this bot. Turn on \"Allow Discord control\" "
                                  "in the bot's own settings (Players & Hub)."}), 403
-    if (request.method, request.path) not in DISCORD_ROUTES:
+    if not _discord_allowed_route():
         return jsonify({"error": "That can't be done from Discord."}), 403
     return None
 
@@ -168,7 +177,7 @@ def _notify_discord_change(resp):
     """Every change made from Discord shows up as a bot notification, so a
     change the owner didn't make is noticed."""
     if resp.status_code < 400 and request.method == "POST" and _is_discord():
-        label = DISCORD_ROUTES.get((request.method, request.path))
+        label = g.get("discord_change") or DISCORD_ROUTES.get((request.method, request.path))
         if label and cfg.load().get("notifications", {}).get("discord_change", True):
             who = request.environ.get(remote_control.REMOTE_ENVIRON_KEY) or "hub"
             try:
@@ -884,6 +893,65 @@ def save():
     if bot.is_running():
         bot.request_reload()
     return jsonify({"ok": True, "settings_rev": settings_rev.get()})
+
+
+# ---------------------------------------------------------------------------
+# One setting at a time (the owner's Discord panel on Player Hub; see
+# panel_schema.py). Same effect as changing it in this UI.
+# ---------------------------------------------------------------------------
+
+@app.route("/api/panel/lawyer", methods=["POST"])
+def panel_lawyer():
+    """Set the personal lawyer in the game's options, leaving the case fee
+    and default agg value as they are."""
+    name = str((request.get_json(silent=True) or {}).get("lawyer", "")).strip()
+    if not name:
+        return jsonify({"error": "Name a lawyer."}), 400
+    if len(name) > 40:
+        return jsonify({"error": "That name is too long."}), 400
+    if not bot.is_running():
+        return jsonify({"error": "Start the bot to change the personal lawyer."}), 409
+    try:
+        result = bot.request_game_settings("save_game_options", values={"lawyer": name})
+    except Exception as e:
+        return jsonify({"error": f"Couldn't save the personal lawyer: {e}"}), 500
+    stored = (result.get("options") or {}).get("lawyer", name)
+    if result.get("success") is False:
+        return jsonify({"error": result.get("message") or "The game didn't accept that lawyer."}), 400
+    g.discord_change = f"Personal lawyer set to {stored}"
+    return jsonify({"ok": True, "lawyer": stored, "message": result.get("message") or ""})
+
+
+@app.route("/api/panel/<tab>", methods=["GET"])
+def panel_get(tab):
+    import panel_schema
+    try:
+        return jsonify(panel_schema.describe(tab, cfg.load(), bot.state))
+    except panel_schema.PanelError as e:
+        return jsonify({"error": str(e)}), 404
+
+
+@app.route("/api/panel/<tab>", methods=["POST"])
+def panel_set(tab):
+    """{"set": {field key: value, ...}} -> {"ok", "changes", "panel"}"""
+    import panel_schema
+    import settings_rev
+    data = request.get_json(silent=True) or {}
+    c = cfg.load()
+    try:
+        done = panel_schema.apply(tab, data.get("set"), c, bot.state)
+    except panel_schema.PanelError as e:
+        return jsonify({"error": str(e)}), 400
+    text = panel_schema.describe_changes(done)
+    if done:
+        cfg.save(c)
+        settings_rev.bump()
+        remote_control.nudge()
+        if bot.is_running():
+            bot.request_reload()
+        g.discord_change = f"{panel_schema.TABS[tab]}: {text}"
+    return jsonify({"ok": True, "changes": text, "settings_rev": settings_rev.get(),
+                    "panel": panel_schema.describe(tab, c, bot.state)})
 
 
 @app.route("/api/notifications", methods=["GET"])
