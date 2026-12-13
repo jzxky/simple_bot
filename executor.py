@@ -89,6 +89,38 @@ def drug_manufacture_cooldown_active() -> bool:
     return time.monotonic() < _drug_manufacture_cooldown_until
 
 
+# University enrollment fee couldn't be covered (cash + bank). Wait this long,
+# or until cash on hand reaches the fee, before trying to enroll again.
+_university_funds_cooldown_until: float = 0.0
+_university_fee_needed: int = 0
+UNIVERSITY_FUNDS_COOLDOWN = 900
+
+
+def university_funds_cooldown_active(clean_money=None) -> bool:
+    """True while university should wait for money to enroll."""
+    if time.monotonic() >= _university_funds_cooldown_until:
+        return False
+    if clean_money is not None and _university_fee_needed and clean_money >= _university_fee_needed:
+        return False
+    return True
+
+
+def university_funds_cooldown_remaining() -> int:
+    return max(0, int(_university_funds_cooldown_until - time.monotonic()))
+
+
+def _set_university_funds_cooldown(fee: int):
+    global _university_funds_cooldown_until, _university_fee_needed
+    _university_funds_cooldown_until = time.monotonic() + UNIVERSITY_FUNDS_COOLDOWN
+    _university_fee_needed = fee
+
+
+def clear_university_funds_cooldown():
+    global _university_funds_cooldown_until, _university_fee_needed
+    _university_funds_cooldown_until = 0.0
+    _university_fee_needed = 0
+
+
 _no_vehicle_cooldown_until: float = 0.0
 
 
@@ -162,6 +194,7 @@ def reset_all_cooldowns():
     _gym_travel_cooldown_until = 0.0
     _launder_cooldown_until = 0.0
     _launder_cooldown_city = ""
+    clear_university_funds_cooldown()
     global _deferred_travel
     _deferred_travel = None
 
@@ -3381,8 +3414,12 @@ def handle_university(action: Action, state: GameState):
                     state.add_log(f"University: need ${fee:,} to enroll, withdrawing ${needed:,}.")
                     handle_withdraw(Action("withdraw", amount=needed), state)
                     if (state.clean_money or 0) < fee:
-                        state.add_log("University: insufficient funds after withdrawal — skipping.")
+                        _set_university_funds_cooldown(fee)
+                        state.add_log(
+                            f"University: insufficient funds after withdrawal — waiting "
+                            f"{UNIVERSITY_FUNDS_COOLDOWN // 60} min (or until ${fee:,} on hand).")
                         return
+            clear_university_funds_cooldown()
             _submit(accept_val)
             state.add_log(f"University: enrolled ({accept_val}).")
             continue  # re-parse — should now be the studying page

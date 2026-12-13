@@ -31,6 +31,9 @@ class UniversityTask(Task):
         if not (state.logged_in and not state.in_jail and state.action_available()
                 and state.in_home_city() and not state.hold_action_timer):
             return False
+        import executor as executor_mod
+        if executor_mod.university_funds_cooldown_active(state.clean_money):
+            return False
         return not should_skip_action_for_armed_robbery(state, ACTION_COOLDOWNS["university"])
 
     def blocked_reasons(self, state):
@@ -52,6 +55,10 @@ class UniversityTask(Task):
             reasons.append("Action timer held")
         if should_skip_action_for_armed_robbery(state, ACTION_COOLDOWNS["university"]):
             reasons.append("Waiting for armed robbery")
+        import executor as executor_mod
+        if executor_mod.university_funds_cooldown_active(state.clean_money):
+            mins = max(1, executor_mod.university_funds_cooldown_remaining() // 60)
+            reasons.append(f"Not enough money to enroll (retry in {mins}m)")
         return reasons
 
     def run(self, state: GameState, executor):
