@@ -26,6 +26,14 @@ TABS = {          # in the bot UI's Income tab order
     "skills": "Skills",
     "drugs": "Drugs",
     "blackmarket": "Black Market",
+    # City tabs (Hospital and Airport are one-off actions, not settings) and Consumables
+    "bionics": "Bionics",
+    "weapons": "Weapons",
+    "drugstore": "Drug Store",
+    "gym": "Gym",
+    "casino": "Casino",
+    "travel": "Travel",
+    "consumables": "Consumables",
 }
 
 AGG_CRIMES = [("pickpocket", "Pickpocket"), ("mugging", "Mugging"), ("breaking", "Breaking & Entering"),
@@ -141,14 +149,15 @@ def _action_subs(c, state=None):
 # ---------------------------------------------------------------------------
 
 def _field(tab, key, label, kind, path, choices=None, cast=None, show=None, lo=None, hi=None, note="",
-           group=None, read=None, write=None):
+           group=None, read=None, write=None, pattern=None):
     """`show(c)` or `show(c, state)` hides the field like the bot UI hides its row.
     `group` is the heading it sits under (as in the bot UI; "" for none).
+    `pattern` is the regex a "text" field must match.
     `read(c)` / `write(c, value)` replace the plain config path when the value
     lives somewhere odd (e.g. inside a list of case work tasks)."""
     return {"tab": tab, "key": key, "label": label, "kind": kind, "path": path, "choices": choices,
             "cast": cast, "show": show, "min": lo, "max": hi, "note": note, "group": group,
-            "read": read, "write": write}
+            "read": read, "write": write, "pattern": pattern}
 
 
 def _primary(c):
@@ -240,6 +249,35 @@ INVEST_TERMS = [("3,2.25", "3 Hours @ 2.25%"), ("5,3", "5 Hours @ 3.0%"), ("7,3.
 MIDDLE_DRUGS = [("marijuana", "Marijuana"), ("ecstasy", "Ecstasy"), ("acid", "Acid"), ("speed", "Speed"),
                 ("ice", "P / ICE"), ("heroin", "Heroin"), ("cocaine", "Cocaine")]
 BIG = 10 ** 12
+STORE_MINUTES = [(m, f"{m} min") for m in range(1, 31)]
+GYM_ACTIVITIES = [("weights", "Hit the weights"), ("pool", "Do some lengths in the pool"),
+                  ("treadmill", "Work the treadmill"), ("spa", "Have a spa/sauna")]
+CASINO_ACTIVITIES = [("slots", "Slots"), ("blackjack", "Blackjack")]
+TRAVEL_HOMES = [("home_city", "Home City"), ("Auckland", "Auckland"), ("Beirut", "Beirut"), ("Chicago", "Chicago")]
+CONSUMABLE_LIMITS = [(v, str(v)) for v in (0, 15, 30, 33, 46, 61, 66, 77, 99, 132, 165)]
+CONSUMABLES = [("", "None"), ("marijuana", "Marijuana"), ("cocaine", "Cocaine"), ("ecstasy", "Ecstasy"),
+               ("acid", "Acid"), ("speed", "Speed"), ("pice", "P / Ice"), ("heroin", "Heroin")]
+AUTOBUY_DRUGS = [("marijuana", "Marijuana"), ("ecstasy", "Ecstasy"), ("acid", "Acid"), ("speed", "Speed"),
+                 ("pice", "P/Ice"), ("heroin", "Heroin"), ("cocaine", "Cocaine")]
+HHMM = r"^([01]\d|2[0-3]):[0-5]\d$"
+MMSS = r"^\d{1,3}:[0-5]\d$"
+
+
+def _store(tab, section, title):
+    """Bionics / Weapons store tabs: the same rows under the store's heading."""
+    def f(key, label, kind, attr, **kw):
+        return _field(tab, f"{section}_{key}", label, kind, (section, attr), group=title, **kw)
+    return [
+        f("enabled", f"Enable {'Bionics' if section == 'bionics' else 'Weapons Store'}", "bool", "enabled"),
+        f("interval_window", "Check interval — Window", "choice", "check_interval_window_minutes",
+          choices=STORE_MINUTES, cast=int),
+        f("interval_no_window", "Check interval — No window", "choice", "check_interval_no_window_minutes",
+          choices=STORE_MINUTES, cast=int),
+        f("use_time_window", "Check during window only", "bool", "use_time_window"),
+        f("window_start", "Window start (HH:MM)", "text", "window_start", pattern=HHMM),
+        f("window_end", "Window end (HH:MM)", "text", "window_end", pattern=HHMM),
+        f("auto_restock", "Auto-restock detection", "bool", "auto_restock"),
+    ]
 
 
 FIELDS = [
@@ -402,6 +440,58 @@ FIELDS = [
            ("black_market", "max_spend"), cast=int, lo=0, hi=BIG, group="Black Market"),
     _field("blackmarket", "bm_keep_cash", "Always keep cash ($)", "number", ("black_market", "keep_cash"),
            cast=int, lo=0, hi=BIG, group="Black Market"),
+] + _store("bionics", "bionics", "Bionics Store (Chicago)") + _store("weapons", "weapon_store", "Weapons Store (Auckland)") + [
+    # Drug Store
+    _field("drugstore", "drug_store_enabled", "Enable Drug Store", "bool", ("drug_store", "enabled"),
+           group="Drug Store (Auckland)"),
+    _field("drugstore", "drug_store_interval_minutes", "Check interval (minutes)", "number",
+           ("drug_store", "check_interval_minutes"), cast=int, lo=0, hi=59, group="Drug Store (Auckland)"),
+    _field("drugstore", "drug_store_interval_seconds", "Check interval (seconds)", "number",
+           ("drug_store", "check_interval_seconds"), cast=int, lo=0, hi=59, group="Drug Store (Auckland)",
+           note="At least 5 seconds when minutes is 0"),
+    # Gym
+    _field("gym", "gym_enabled", "Enable Gym", "bool", ("gym", "enabled"), group="Gym"),
+    _field("gym", "gym_activity", "Activity", "choice", ("gym", "activity"), GYM_ACTIVITIES, group="Gym"),
+    _field("gym", "gym_auto_travel", "Auto-Travel to Chicago", "bool", ("gym", "auto_travel"), group="Gym"),
+    # Casino
+    _field("casino", "casino_enabled", "Enable Casino", "bool", ("casino", "enabled"), group="Casino (Beirut)"),
+    _field("casino", "casino_activity", "Activity", "choice", ("casino", "activity"), CASINO_ACTIVITIES,
+           group="Casino (Beirut)"),
+    _field("casino", "casino_bet_amount", "Bet Amount", "number", ("casino", "bet_amount"), cast=int,
+           lo=100, hi=99999, group="Casino (Beirut)"),
+    _field("casino", "casino_auto_travel", "Auto-Travel to Beirut", "bool", ("casino", "auto_travel"),
+           group="Casino (Beirut)"),
+    # Travel
+    _field("travel", "travel_halt_all", "Stop the bot from travelling", "bool", ("travel", "halt_all"),
+           group="Halt All Travel"),
+    _field("travel", "travel_ignore_closed", "Travel to closed cities anyway", "bool", ("travel", "ignore_closed"),
+           group="City Lockdown"),
+    _field("travel", "smart_travel_enabled", "Enabled", "bool", ("smart_travel", "enabled"),
+           group="Auto-Travel Home / Smart Travel"),
+    _field("travel", "smart_travel_home", "Home", "choice", ("smart_travel", "home"), TRAVEL_HOMES,
+           group="Auto-Travel Home / Smart Travel"),
+    # Consumables
+    _field("consumables", "smart_consumables", "Smart Consumables", "bool", ("consumables", "smart_consumables"),
+           group="General"),
+    _field("consumables", "auto_detect_consumable_limit", "Auto Detect Consumable Limit", "bool",
+           ("consumables", "auto_detect_consumable_limit"), group="General",
+           show=lambda c: bool(_get(c, ("character_history", "enabled"))), note="Needs Character History"),
+    _field("consumables", "consumable_limit", "Daily Limit", "choice", ("consumables", "consumable_limit"),
+           CONSUMABLE_LIMITS, cast=int, group="General"),
+    _field("consumables", "consumable_buffer", "Buffer", "number", ("consumables", "buffer"), cast=int,
+           lo=0, hi=1000, group="General"),
+    _field("consumables", "auto_consume", "Enabled", "bool", ("consumables", "auto_consume"), group="Auto-Consume"),
+    _field("consumables", "auto_consumable", "Consumable", "choice", ("consumables", "auto_consumable"),
+           CONSUMABLES, group="Auto-Consume"),
+    _field("consumables", "consume_timer_limit", "Timer Limit (mm:ss)", "text", ("consumables", "timer_limit"),
+           pattern=MMSS, group="Auto-Consume"),
+    _field("consumables", "autobuy_enabled", "Enabled", "bool", ("autobuy", "enabled"), group="Autobuy",
+           note="Accept or decline Drug Trade Offers by the limits below"),
+] + [
+    _field("consumables", f"autobuy_{what}_{k}", f"{label} {title}", "number",
+           ("autobuy", "drugs", k, attr), cast=int, lo=0, hi=BIG, group="Autobuy")
+    for k, label in AUTOBUY_DRUGS
+    for what, attr, title in (("price", "max_price", "max price"), ("qty", "max_qty", "max qty to hold"))
 ]
 _BY_KEY = {f["key"]: f for f in FIELDS}
 
@@ -501,6 +591,12 @@ def _coerce(f, c, state, raw):
                 return False
             raise PanelError(f"{f['label']} must be on or off.")
         return bool(raw)
+    if kind == "text":
+        import re
+        v = str(raw if raw is not None else "").strip()
+        if f["pattern"] and not re.match(f["pattern"], v):
+            raise PanelError(f"{f['label']}: {v or 'that'} isn't the right format.")
+        return v
     if kind == "number":
         try:
             v = (f["cast"] or float)(float(str(raw).replace(",", "").strip()))
@@ -530,6 +626,10 @@ def _coerce(f, c, state, raw):
 
 def _after(key, c, before):
     """Knock-on changes the bot's own UI makes when this setting changes."""
+    if key in ("drug_store_interval_minutes", "drug_store_interval_seconds"):
+        # The drug store tab polls no faster than every 5 seconds (same as the bot UI's save).
+        if not _get(c, ("drug_store", "check_interval_minutes")) and (_get(c, ("drug_store", "check_interval_seconds")) or 0) < 5:
+            _set(c, ("drug_store", "check_interval_seconds"), 5)
     if key == "action_type":
         subs = ACTION_SUBS.get(_action_type(c), [])
         if subs and _get(c, ("action", "sub_option")) not in [v for v, _ in subs]:
@@ -567,7 +667,9 @@ def apply(tab: str, changes: dict, c: dict, state=None):
         _after(key, c, before)
         new = _value_label(f, c, state, value)
         if not _same(f, before, value):
-            done.append((f["label"], old, new))
+            # "Enabled" means little in a change note without its heading.
+            label = f["group"] if f["label"] == "Enabled" and f["group"] else f["label"]
+            done.append((label, old, new))
     return done
 
 
