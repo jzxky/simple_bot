@@ -2373,3 +2373,17 @@ body.setup-open { overflow: hidden; }
 .cw-check-set { white-space: nowrap; }
 .cw-check-yes { color: #4ade80; white-space: nowrap; }
 .cw-check-no { color: #f87171; white-space: nowrap; }
+.law-clients-table { border-collapse: collapse; width: 100%; margin-top: 6px; font-size: 0.85rem; }
+.law-clients-table th { text-align: left; font-size: 0.72rem; text-transform: uppercase; letter-spacing: .04em;
+  color: var(--muted); padding: 4px 8px; font-weight: 600; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.law-clients-table td { padding: 4px 8px; border-bottom: 1px solid var(--border); }
+.law-clients-table th:nth-child(n+4), .law-cl-toggle { text-align: center; }
+.law-cl-toggle .toggle-label { display: inline-flex; justify-content: center; }
+.law-clients-table tr.law-cl-off td:first-child { color: var(--muted); text-decoration: line-through; }
+.law-cl-toggle input:disabled + .toggle { opacity: 0.4; }
+@media (max-width: 520px) {
+  .law-clients-table th:nth-child(2), .law-clients-table td:nth-child(2) { display: none; }
+  .law-clients-table th, .law-clients-table td { padding: 4px 4px; }
+  .law-clients-table th { white-space: normal; font-size: 0.66rem; letter-spacing: .02em; }
+  .law-clients-table td:first-child { word-break: break-all; }
+}

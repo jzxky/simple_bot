@@ -129,6 +129,8 @@ DEFAULT_CONFIG = {
             "weed_queue_threshold": 1,
             "prioritize_friendly": False,
             "priority_targets": [],
+            "client_skip": [],
+            "client_skip_jail": [],
             "travel_guard": False,
             "auto_travel": False,
             "blacklisted_cases": []
@@ -292,6 +294,7 @@ DEFAULT_CONFIG = {
     "remote": {
         "enabled": False,
         "allow_plugins": False,
+        "allow_discord": False,
         "share_actions": True,
         "forward_comms": False,
     },
@@ -355,6 +358,7 @@ DEFAULT_CONFIG = {
         "new_message":         False,
         "no_available_earns":  True,
         "earn_crime_blocked":  True,
+        "discord_change":      True,
     }
 }
 

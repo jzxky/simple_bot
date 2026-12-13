@@ -24,3 +24,5 @@ black_market.json
 black_market.json.tmp
 logs/
 automation_queue.json
+lawyer_clients.json
+lawyer_clients.json.tmp
