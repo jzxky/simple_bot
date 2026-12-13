@@ -2383,7 +2383,7 @@
               <label class="inline-toggle setting-row">Auto-hire a lawyer when yours quits
                 <label class="toggle-label"><input type="checkbox" id="auto_hire_lawyer" {% if config.get('misc', {}).get('auto_hire_lawyer', True) %}checked{% endif %} onchange="autoSave()"><span class="toggle"></span></label>
               </label>
-              <p class="setting-note">On the Lawyer Quit journal, sets a new personal lawyer: Friendly lawyers first (online in this city, then online, then offline), then other lawyers online in this city. Opps are never picked.</p>
+              <p class="setting-note">On the Lawyer Quit journal, sets a new personal lawyer: Friendly lawyers first (online in this city, then online, then offline), then other lawyers online in this city. Opps can be picked too.</p>
               <label class="inline-toggle setting-row">Restart browser regularly
                 <label class="toggle-label"><input type="checkbox" id="scheduled_browser_restart" {% if config.get('misc', {}).get('scheduled_browser_restart', True) %}checked{% endif %} onchange="autoSave()"><span class="toggle"></span></label>
               </label>

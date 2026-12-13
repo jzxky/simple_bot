@@ -8,7 +8,7 @@ Auto-hire a new personal lawyer when the "Lawyer Quit" journal arrives:
 Candidates are living players whose occupation is Lawyer (player database).
 Friendly lawyers (War Mode Friendlies or a Friendly-type group) come first,
 online-in-this-city before online-elsewhere before offline. After them come
-other lawyers who are online in the bot's current city (never Opps). The bot
+other lawyers who are online in the bot's current city (Opps included). The bot
 tries them in that order on options.asp until the game keeps one.
 """
 
@@ -83,7 +83,7 @@ def pick_candidates(lawyers: list, relation, local: set, online: set,
         rel = relation(name)
         if rel == "friendly":
             friendly.append(name)
-        elif rel != "opps" and low in local_l and low not in jailed_l:
+        elif low in local_l and low not in jailed_l:
             others.append(name)
     friendly.sort(key=lambda n: (presence(n), n.lower()))
     others.sort(key=str.lower)
