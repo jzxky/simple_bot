@@ -660,6 +660,7 @@ function _buildPayload() {
     remote_share_actions: (document.getElementById("remote_share_actions")||{checked:true}).checked,
     remote_forward_comms: (document.getElementById("remote_forward_comms")||{checked:false}).checked,
     remote_allow_plugins: (document.getElementById("remote_allow_plugins")||{checked:false}).checked,
+    remote_allow_discord: (document.getElementById("remote_allow_discord")||{checked:false}).checked,
     // Absent when using the bot through the hub — then the server leaves it alone.
     remote_password:    document.getElementById("remote_password")?.value,
     skill_travel_expert_enabled: (document.getElementById("skill_travel_expert_enabled")||{checked:false}).checked,

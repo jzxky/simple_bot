@@ -294,6 +294,7 @@ DEFAULT_CONFIG = {
     "remote": {
         "enabled": False,
         "allow_plugins": False,
+        "allow_discord": False,
         "share_actions": True,
         "forward_comms": False,
     },
@@ -357,6 +358,7 @@ DEFAULT_CONFIG = {
         "new_message":         False,
         "no_available_earns":  True,
         "earn_crime_blocked":  True,
+        "discord_change":      True,
     }
 }
 

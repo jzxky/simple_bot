@@ -53,6 +53,7 @@ NOTIFICATION_EVENTS = [
     ("dog_trains_unavailable", "Dog trains unavailable"),
     ("no_available_earns",  "No available earns (earn planner)"),
     ("earn_crime_blocked",  "Earns blocked by high city crime"),
+    ("discord_change",      "Changed from Discord"),
 ]
 
 # Settings layout for the notification toggles: a stores grid plus folding
@@ -61,7 +62,7 @@ NOTIFICATION_STORES = [("Bionics", "bionics"), ("Weapons", "weapon_store"), ("Dr
 NOTIFICATION_STORE_KINDS = [("In stock", "in_stock"), ("Bought", "purchased"), ("Restock", "restock")]
 NOTIFICATION_GROUPS = [
     ("Career",         ["promotion_success", "auto_promo", "promo_forum_post"]),
-    ("Account & jail", ["session_expired", "jailed", "warrants_outstanding", "mhs_protected", "protection_dropped"]),
+    ("Account & jail", ["session_expired", "jailed", "warrants_outstanding", "mhs_protected", "protection_dropped", "discord_change"]),
     ("Crimes & earns", ["targets_exhausted", "agg_not_available", "agg_missing_item", "dog_trains_unavailable", "no_available_earns", "earn_crime_blocked"]),
 ]
 
@@ -101,6 +102,31 @@ def _is_remote() -> bool:
     return bool(request.environ.get(remote_control.REMOTE_ENVIRON_KEY))
 
 
+def _is_discord() -> bool:
+    """This request came from the bot owner's Discord, through Player Hub."""
+    return _is_remote() and request.environ.get(remote_control.REMOTE_VIA_ENVIRON_KEY) == "discord"
+
+
+# What the owner can do from Discord, and how each shows in the bot's
+# "Changed from Discord" notification. Anything else is refused.
+DISCORD_ROUTES = {
+    ("POST", "/start"): "Bot started",
+    ("POST", "/stop"): "Bot stopped",
+    ("POST", "/pause"): "Bot paused",
+    ("POST", "/resume"): "Bot resumed",
+}
+
+
+def _discord_gate():
+    """None when a Discord request may go ahead, else the refusal."""
+    if not cfg.load().get("remote", {}).get("allow_discord", False):
+        return jsonify({"error": "Discord control is off on this bot. Turn on \"Allow Discord control\" "
+                                 "in the bot's own settings (Players & Hub)."}), 403
+    if (request.method, request.path) not in DISCORD_ROUTES:
+        return jsonify({"error": "That can't be done from Discord."}), 403
+    return None
+
+
 def _local_only():
     return jsonify({"error": "This can only be changed on the bot's own computer, not through Player Hub."}), 403
 
@@ -114,6 +140,10 @@ def _remote_unlock_key():
 def require_pin():
     # Hub users were already signed in and approved on the hub; the local PIN
     # doesn't apply to them, the optional remote password does.
+    if _is_discord():
+        # The hub checked the Discord account is linked to the bot's owner;
+        # the remote password is for people opening the bot's pages.
+        return _discord_gate()
     if _is_remote():
         if not cfg.get_remote_password() or request.endpoint in ("remote_login", "static", "pwa_manifest"):
             return
@@ -131,6 +161,21 @@ def require_pin():
             return
     if not session.get("authenticated"):
         return redirect(url_for("login"))
+
+
+@app.after_request
+def _notify_discord_change(resp):
+    """Every change made from Discord shows up as a bot notification, so a
+    change the owner didn't make is noticed."""
+    if resp.status_code < 400 and request.method == "POST" and _is_discord():
+        label = DISCORD_ROUTES.get((request.method, request.path))
+        if label and cfg.load().get("notifications", {}).get("discord_change", True):
+            who = request.environ.get(remote_control.REMOTE_ENVIRON_KEY) or "hub"
+            try:
+                bot.state.push_notification("discord_change", f"{label} from Discord ({who})")
+            except Exception:
+                pass
+    return resp
 
 
 @app.context_processor
@@ -749,6 +794,7 @@ def _apply_payload(c: dict, data: dict) -> dict:
     c.setdefault("remote", {})
     c["remote"]["enabled"] = bool(data.get("remote_enabled", c["remote"].get("enabled", False)))
     c["remote"]["allow_plugins"] = bool(data.get("remote_allow_plugins", c["remote"].get("allow_plugins", False)))
+    c["remote"]["allow_discord"] = bool(data.get("remote_allow_discord", c["remote"].get("allow_discord", False)))
     c["remote"]["share_actions"] = bool(data.get("remote_share_actions", c["remote"].get("share_actions", True)))
     c["remote"]["forward_comms"] = bool(data.get("remote_forward_comms", c["remote"].get("forward_comms", False)))
 
@@ -922,6 +968,8 @@ def start():
 
 
 def _who() -> str:
+    if _is_discord():
+        return f"from Discord ({request.environ.get(remote_control.REMOTE_ENVIRON_KEY) or 'hub'})"
     if _is_remote():
         return f"via Player Hub ({request.environ.get(remote_control.REMOTE_ENVIRON_KEY) or 'hub'})"
     return "from the control panel"
