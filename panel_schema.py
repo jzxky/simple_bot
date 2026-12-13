@@ -16,10 +16,16 @@ Credentials, the hub connection and the remote password are never listed.
 
 import earn_planner
 
-TABS = {
+TABS = {          # in the bot UI's Income tab order
     "earns": "Earns",
     "aggs": "Aggravated Crimes",
     "actions": "Actions",
+    "casework": "Case Work",
+    "banking": "Banking",
+    "jail": "Jail",
+    "skills": "Skills",
+    "drugs": "Drugs",
+    "blackmarket": "Black Market",
 }
 
 AGG_CRIMES = [("pickpocket", "Pickpocket"), ("mugging", "Mugging"), ("breaking", "Breaking & Entering"),
@@ -134,9 +140,15 @@ def _action_subs(c, state=None):
 # The fields
 # ---------------------------------------------------------------------------
 
-def _field(tab, key, label, kind, path, choices=None, cast=None, show=None, lo=None, hi=None, note=""):
+def _field(tab, key, label, kind, path, choices=None, cast=None, show=None, lo=None, hi=None, note="",
+           group=None, read=None, write=None):
+    """`show(c)` or `show(c, state)` hides the field like the bot UI hides its row.
+    `group` is the heading it sits under (as in the bot UI; "" for none).
+    `read(c)` / `write(c, value)` replace the plain config path when the value
+    lives somewhere odd (e.g. inside a list of case work tasks)."""
     return {"tab": tab, "key": key, "label": label, "kind": kind, "path": path, "choices": choices,
-            "cast": cast, "show": show, "min": lo, "max": hi, "note": note}
+            "cast": cast, "show": show, "min": lo, "max": hi, "note": note, "group": group,
+            "read": read, "write": write}
 
 
 def _primary(c):
@@ -145,6 +157,89 @@ def _primary(c):
 
 def _action_type(c):
     return _get(c, ("action", "type")) or ""
+
+
+# --- Case work (shown for the character's career, like the bot UI) ---
+
+CASE_TARGETS = [("all", "All"), ("friendly", "Friendly"), ("opps", "Opps")]
+CW_CAREERS = {
+    "hospital": {"Nurse", "Doctor", "Surgeon", "Hospital Director"},
+    "fire": {"Volunteer Fire Fighter", "Fire Fighter", "Fire Chief"},
+    "engineering": {"Mechanic", "Technician", "Engineer", "Chief Engineer"},
+    "banking": {"Bank Teller", "Loan Officer", "Bank Manager"},
+    "law": {"Lawyer"},
+}
+
+
+def _career(section):
+    """Show a case work section only for its careers (all of them while the career isn't known yet)."""
+    def show(c, state=None):
+        occ = (getattr(state, "occupation", "") or "") if state is not None else ""
+        return not occ or occ in CW_CAREERS[section]
+    return show
+
+
+def _tasks(c, section):
+    import config as _cfg
+    tasks = _get(c, ("case_work", section, "tasks"))
+    if not isinstance(tasks, list) or not tasks:
+        tasks = _get(_cfg.DEFAULT_CONFIG, ("case_work", section, "tasks")) or []
+    return [dict(t) for t in tasks if isinstance(t, dict)]
+
+
+def _task(section, ttype, attr):
+    """read / write for one case work task's Target (all/friendly/opps) or on/off."""
+    def read(c):
+        t = next((t for t in _tasks(c, section) if t.get("type") == ttype), {})
+        if attr == "target":
+            import case_targets
+            return case_targets.normalize(t.get("target", "all"))
+        return bool(t.get("enabled", True))
+
+    def write(c, value):
+        tasks = _tasks(c, section)
+        t = next((t for t in tasks if t.get("type") == ttype), None)
+        if t is None:
+            t = {"type": ttype}
+            tasks.append(t)
+        t[attr] = value
+        _set(c, ("case_work", section, "tasks"), tasks)
+    return read, write
+
+
+def _cw_target(section, ttype, label):
+    read, write = _task(section, ttype, "target")
+    return _field("casework", f"cw_{ttype}_target", label, "choice", None, CASE_TARGETS,
+                  show=_career(section), group=GROUP_NAMES[section], read=read, write=write)
+
+
+def _cw_on(section, ttype, label):
+    read, write = _task(section, ttype, "enabled")
+    return _field("casework", f"cw_{section}_{ttype}_enabled", label, "bool", None,
+                  show=_career(section), group=GROUP_NAMES[section], read=read, write=write)
+
+
+GROUP_NAMES = {"hospital": "Hospital", "fire": "Fire", "engineering": "Engineering", "banking": "Banking",
+               "law": "Law"}
+
+
+def _has_skill(skill):
+    def show(c, state=None):
+        have = getattr(state, "available_skills", None) if state is not None else None
+        return not have or skill in have          # all shown until the skills page has been read
+    return show
+
+
+JAIL_DUTIES = [("laundry", "Laundry"), ("kitchen", "Kitchen"), ("workshop", "Workshop"),
+               ("makeshank", "Make Shank"), ("digtunnel", "Dig Tunnel")]
+WARRANT_HANDLING = [("none", "None"), ("failed_no_jail", "Failed – No Jail"),
+                    ("failed_incl_jail", "Failed – Incl. Jail"), ("all", "All")]
+AUTO_JAIL_TIME = [("off", "Off"), ("respect_change", "Respect Change"), ("always", "Always")]
+INVEST_TERMS = [("3,2.25", "3 Hours @ 2.25%"), ("5,3", "5 Hours @ 3.0%"), ("7,3.75", "7 Hours @ 3.75%"),
+                ("10,5", "10 Hours @ 5%")]
+MIDDLE_DRUGS = [("marijuana", "Marijuana"), ("ecstasy", "Ecstasy"), ("acid", "Acid"), ("speed", "Speed"),
+                ("ice", "P / ICE"), ("heroin", "Heroin"), ("cocaine", "Cocaine")]
+BIG = 10 ** 12
 
 
 FIELDS = [
@@ -202,6 +297,111 @@ FIELDS = [
            ("action", "automation_batch"), cast=int, lo=1, hi=100,
            show=lambda c: _action_type(c) in AUTOMATION_ACTIONS and bool(_get(c, ("action", "use_automations")))),
     _field("actions", "away_action_type", "Away action", "choice", ("away_action", "type"), AWAY_ACTIONS),
+    # Case Work
+    _field("casework", "case_work_enabled", "Enable Case Work", "bool", ("case_work", "enabled"), group=""),
+    _field("casework", "hospital_poll_interval", "Poll every (seconds)", "number",
+           ("case_work", "hospital", "poll_interval"), cast=int, lo=31, hi=3600, show=_career("hospital"),
+           group="Hospital"),
+    _cw_target("hospital", "bionics", "Fit Bionics"),
+    _cw_target("hospital", "sex_change", "Sex Change"),
+    _cw_target("hospital", "flu", "Treat Flu"),
+    _cw_target("hospital", "recover", "Recover"),
+    _cw_on("hospital", "dna", "DNA Testing"),
+    _field("casework", "fire_poll_interval", "Poll every (seconds)", "number",
+           ("case_work", "fire", "poll_interval"), cast=int, lo=31, hi=3600, show=_career("fire"), group="Fire"),
+    _cw_on("fire", "fires", "Attend Fires"),
+    _cw_on("fire", "investigations", "Police Investigations"),
+    _cw_on("fire", "inspections", "Building Inspections"),
+    _field("casework", "engineering_poll_interval", "Poll every (seconds)", "number",
+           ("case_work", "engineering", "poll_interval"), cast=int, lo=31, hi=3600,
+           show=_career("engineering"), group="Engineering"),
+    _cw_target("engineering", "construct_apartment", "Construct Apartment"),
+    _cw_on("engineering", "repair_business", "Repair Business"),
+    _cw_target("engineering", "repair_vehicle", "Repair Vehicle"),
+    _cw_target("engineering", "construct_vault", "Construct Vault"),
+    _field("casework", "law_poll_interval", "Poll defend page every (seconds)", "number",
+           ("case_work", "law", "poll_interval"), cast=int, lo=10, hi=3600, show=_career("law"), group="Law"),
+    _field("casework", "law_auto_weed", "Auto-Weed", "bool", ("case_work", "law", "auto_weed"),
+           show=_career("law"), group="Law"),
+    _field("casework", "law_weed_queue_threshold", "Auto-Weed when queue ≥", "number",
+           ("case_work", "law", "weed_queue_threshold"), cast=int, lo=1, hi=100, show=_career("law"), group="Law"),
+    _field("casework", "law_prioritize_friendly", "Prioritize Friendly Groups", "bool",
+           ("case_work", "law", "prioritize_friendly"), show=_career("law"), group="Law"),
+    _field("casework", "law_travel_guard", "Travel Guard", "bool", ("case_work", "law", "travel_guard"),
+           show=_career("law"), group="Law", note="Don't leave the city while cases remain"),
+    _field("casework", "law_auto_travel", "Auto-Travel", "bool", ("case_work", "law", "auto_travel"),
+           show=_career("law"), group="Law", note="Travel to cities with pending cases"),
+    _field("casework", "banking_poll_interval", "Check for money to launder every (seconds)", "number",
+           ("case_work", "banking", "poll_interval"), cast=int, lo=31, hi=3600, show=_career("banking"),
+           group="Banking"),
+    _field("casework", "banking_auto_weed", "Auto-Weed", "bool", ("banking", "auto_weed"),
+           show=_career("banking"), group="Banking"),
+    _field("casework", "banking_weed_queue_threshold", "Auto-Weed when queue ≥", "number",
+           ("banking", "weed_queue_threshold"), cast=int, lo=1, hi=100, show=_career("banking"), group="Banking"),
+    # Banking
+    _field("banking", "min_cash_on_hand", "Min Cash on Hand", "number", ("misc", "min_cash_on_hand"),
+           cast=int, lo=0, hi=BIG, group="Cash"),
+    _field("banking", "banking_auto_invest_enabled", "Auto-Invest", "bool", ("banking", "auto_invest_enabled"),
+           group="Investments"),
+    _field("banking", "banking_investment_term", "Investment Term", "choice", ("banking", "investment_term"),
+           INVEST_TERMS, group="Investments"),
+    _field("banking", "banking_invest_amount", "Amount to Invest", "number", ("banking", "invest_amount"),
+           cast=int, lo=0, hi=1500000, group="Investments", note="Max 1,500,000 (0 = max available)"),
+    _field("banking", "laundering_enabled", "Enable Laundering", "bool", ("laundering", "enabled"),
+           group="Laundering"),
+    _field("banking", "launder_amount", "Launder Amount", "number", ("laundering", "launder_amount"),
+           cast=int, lo=0, hi=BIG, group="Laundering", note="0 = launder max"),
+    # Jail
+    _field("jail", "jail_enabled", "Enabled", "bool", ("jail", "enabled"), group="General"),
+    _field("jail", "jail_duty", "Jail Duties", "choice", ("jail", "duty"), JAIL_DUTIES, group="General"),
+    _field("jail", "jail_duty_mode", "Duty Mode", "choice", ("jail", "duty_mode"),
+           [("auto", "Auto"), ("manual", "Manual")], group="General"),
+    _field("jail", "jail_action", "Jail Action", "choice", ("jail", "action"),
+           [("gym", "Gym"), ("stuffing", "Stuffing")], group="General"),
+    _field("jail", "jail_use_consumables", "Use Consumables", "bool", ("jail", "use_consumables"),
+           group="General"),
+    _field("jail", "auto_warrant_handling", "Auto Handling", "choice", ("jail", "auto_warrant_handling"),
+           WARRANT_HANDLING, group="Warrants"),
+    _field("jail", "auto_jail_time", "Mode", "choice", ("jail", "auto_jail_time"), AUTO_JAIL_TIME,
+           group="Auto Jail Time"),
+    _field("jail", "use_warrants", "Use Warrants", "bool", ("jail", "use_warrants"), group="Auto Jail Time"),
+    # Skills
+    _field("skills", "skill_travel_expert_enabled", "Auto Travel Expert", "bool",
+           ("skills", "travel_expert", "enabled"), show=_has_skill("skill_jetsetter"), group="Automated"),
+    _field("skills", "skill_travel_expert_threshold", "Travel Timer Threshold (minutes)", "number",
+           ("skills", "travel_expert", "travel_timer_threshold"), cast=int, lo=0, hi=1440,
+           show=_has_skill("skill_jetsetter"), group="Automated"),
+    _field("skills", "skill_all_seeing_eye_enabled", "Auto Respect Check", "bool",
+           ("skills", "all_seeing_eye", "enabled"), show=_has_skill("skill_allseeingeye"), group="Automated",
+           note="Targets come from Player Hub's Respect page"),
+    # Drugs
+    _field("drugs", "drug_house_allow_travel", "Allow travel while carrying stock", "bool",
+           ("drug_house", "allow_travel_with_stock"), group="Drug House"),
+    _field("drugs", "middling_enabled", "Enable Middling", "bool", ("middling", "enabled"), group="Drug Middling"),
+    _field("drugs", "middling_max_on_hand", "Max drugs on hand", "number", ("middling", "max_on_hand"),
+           cast=int, lo=1, hi=100000, group="Drug Middling"),
+    _field("drugs", "middling_accept_timeout_mins", "--all: wait for accept (minutes)", "number",
+           ("middling", "accept_timeout_mins"), cast=int, lo=1, hi=1440, group="Drug Middling"),
+] + [
+    _field("drugs", f"middling_price_{k}", label, "number", ("middling", "prices", k), cast=int, lo=0, hi=BIG,
+           group="Accepted Buy Prices (max per unit)")
+    for k, label in MIDDLE_DRUGS
+] + [
+    # Black Market
+    _field("blackmarket", "bm_check_enabled", "Check prices and share them with Player Hub", "bool",
+           ("black_market", "check_enabled"), group="Black Market"),
+    _field("blackmarket", "bm_check_interval_min", "Check every (minutes)", "number",
+           ("black_market", "check_interval_min"), cast=int, lo=1, hi=240, group="Black Market"),
+    _field("blackmarket", "bm_trading_enabled", "Trade before and after travel", "bool",
+           ("black_market", "trading_enabled"), group="Black Market"),
+    _field("blackmarket", "bm_min_profit_pct", "Minimum profit (%)", "number", ("black_market", "min_profit_pct"),
+           cast=float, lo=0, hi=1000, group="Black Market"),
+    _field("blackmarket", "bm_max_data_age_min", "Trust prices up to (minutes old)", "number",
+           ("black_market", "max_data_age_min"), cast=int, lo=1, hi=1440, group="Black Market"),
+    _field("blackmarket", "bm_max_spend", "Most to spend per trip ($, 0 = no cap)", "number",
+           ("black_market", "max_spend"), cast=int, lo=0, hi=BIG, group="Black Market"),
+    _field("blackmarket", "bm_keep_cash", "Always keep cash ($)", "number", ("black_market", "keep_cash"),
+           cast=int, lo=0, hi=BIG, group="Black Market"),
 ]
 _BY_KEY = {f["key"]: f for f in FIELDS}
 
@@ -220,8 +420,30 @@ def _same(f, a, b) -> bool:
     return str(a if a is not None else "") == str(b if b is not None else "")
 
 
-def _shown(f, c) -> bool:
-    return f["show"] is None or bool(f["show"](c))
+def _shown(f, c, state=None) -> bool:
+    if f["show"] is None:
+        return True
+    if f["show"].__code__.co_argcount >= 2:
+        return bool(f["show"](c, state))
+    return bool(f["show"](c))
+
+
+def _read(f, c):
+    """The field's value; the bot's default when the config doesn't have it yet."""
+    if f["read"]:
+        return f["read"](c)
+    value = _get(c, f["path"])
+    if value is None:
+        import config as _cfg
+        value = _get(_cfg.DEFAULT_CONFIG, f["path"])
+    return value
+
+
+def _write(f, c, value):
+    if f["write"]:
+        f["write"](c, value)
+    else:
+        _set(c, f["path"], value)
 
 
 def _value_label(f, c, state, value) -> str:
@@ -234,13 +456,17 @@ def _value_label(f, c, state, value) -> str:
         return str(value) if value not in (None, "") else "None"
     if isinstance(value, float) and value.is_integer():
         value = int(value)
+    if isinstance(value, int) and not isinstance(value, bool) and abs(value) >= 10000:
+        return f"{value:,}"
     return str(value)
 
 
 def describe_field(f, c, state=None) -> dict:
-    value = _get(c, f["path"])
+    value = _read(f, c)
     out = {"key": f["key"], "label": f["label"], "kind": f["kind"],
            "value": value, "display": _value_label(f, c, state, value)}
+    if f["group"] is not None:
+        out["group"] = f["group"]
     if f["kind"] == "choice":
         out["choices"] = [{"value": v, "label": l, "selected": _same(f, v, value)}
                           for v, l in _choices(f, c, state)]
@@ -261,7 +487,7 @@ def describe(tab: str, c: dict, state=None) -> dict:
     if tab not in TABS:
         raise PanelError(f"Unknown settings tab: {tab}")
     return {"tab": tab, "title": TABS[tab],
-            "fields": [describe_field(f, c, state) for f in FIELDS if f["tab"] == tab and _shown(f, c)]}
+            "fields": [describe_field(f, c, state) for f in FIELDS if f["tab"] == tab and _shown(f, c, state)]}
 
 
 def _coerce(f, c, state, raw):
@@ -335,9 +561,9 @@ def apply(tab: str, changes: dict, c: dict, state=None):
         if f is None or f["tab"] != tab:
             raise PanelError(f"Unknown setting: {key}")
         value = _coerce(f, c, state, raw)
-        before = _get(c, f["path"])
+        before = _read(f, c)
         old = _value_label(f, c, state, before)
-        _set(c, f["path"], value)
+        _write(f, c, value)
         _after(key, c, before)
         new = _value_label(f, c, state, value)
         if not _same(f, before, value):
@@ -347,3 +573,84 @@ def apply(tab: str, changes: dict, c: dict, state=None):
 
 def describe_changes(done) -> str:
     return "; ".join(f"{label}: {old} → {new}" for label, old, new in done)
+
+
+# ---------------------------------------------------------------------------
+# Name lists (Discord /prioritylaw, /friendly, /opps)
+# ---------------------------------------------------------------------------
+
+LISTS = {
+    "prioritylaw": "Priority Targets",
+    "friendly": "Friendlies",
+    "opps": "Opps",
+}
+WAR_SIDES = {"friendly": "friendlies", "opps": "opps"}
+
+
+def _hub_lists(c) -> bool:
+    """War lists come from Player Hub (War Mode in server mode): local edits don't count."""
+    wm, sc = c.get("war_mode", {}), c.get("sync", {})
+    return bool(wm.get("mode") == "server" and sc.get("enabled") and sc.get("server_url") and sc.get("api_key"))
+
+
+def _player_name(name: str) -> str:
+    """The player's name as the player database spells it, or PanelError."""
+    import player_db
+    name = (name or "").strip()
+    if not name:
+        raise PanelError("Name a player.")
+    match = next((u for u in player_db.get_usernames() if u.lower() == name.lower()), None)
+    if match is None:
+        raise PanelError(f"{name} isn't in the player database.")
+    return match
+
+
+def list_names(which: str, c: dict) -> dict:
+    if which not in LISTS:
+        raise PanelError(f"Unknown list: {which}")
+    out = {"list": which, "title": LISTS[which], "editable": True, "note": ""}
+    if which == "prioritylaw":
+        out["names"] = list(_get(c, ("case_work", "law", "priority_targets")) or [])
+    else:
+        import war_mode
+        side = WAR_SIDES[which]
+        out["names"] = [n for s, n in war_mode.all_names() if s == side]
+        if _hub_lists(c):
+            out["editable"] = False
+            out["note"] = ("War Mode gets its Friendlies and Opps from Player Hub, so change them on the "
+                           "hub's War page.")
+    return out
+
+
+def change_list(which: str, add: str, remove: str, c: dict) -> str:
+    """Add or remove one name. Changes `c` in place for prioritylaw (save it);
+    the war lists save themselves. Returns what changed."""
+    info = list_names(which, c)
+    if not info["editable"]:
+        raise PanelError(info["note"])
+    title = info["title"]
+    if which == "prioritylaw":
+        names = info["names"]
+        if add:
+            name = _player_name(add)
+            if any(n.lower() == name.lower() for n in names):
+                raise PanelError(f"{name} is already on {title}.")
+            _set(c, ("case_work", "law", "priority_targets"), names + [name])
+            return f"Added {name} to {title}"
+        match = next((n for n in names if n.lower() == (remove or "").strip().lower()), None)
+        if match is None:
+            raise PanelError(f"{(remove or '').strip() or 'That name'} isn't on {title}.")
+        _set(c, ("case_work", "law", "priority_targets"), [n for n in names if n != match])
+        return f"Removed {match} from {title}"
+    import war_mode
+    side = WAR_SIDES[which]
+    if add:
+        ok, msg = war_mode.add_name(_player_name(add), side)
+        if not ok:
+            raise PanelError(msg)
+        return f"Added {_player_name(add)} to {title}"
+    match = next((n for n in info["names"] if n.lower() == (remove or "").strip().lower()), None)
+    if match is None:
+        raise PanelError(f"{(remove or '').strip() or 'That name'} isn't on {title}.")
+    war_mode.remove_name(match, side)
+    return f"Removed {match} from {title}"

@@ -924,6 +924,41 @@ def panel_lawyer():
     return jsonify({"ok": True, "lawyer": stored, "message": result.get("message") or ""})
 
 
+@app.route("/api/panel/lists/<which>", methods=["GET"])
+def panel_list_get(which):
+    import panel_schema
+    try:
+        return jsonify(panel_schema.list_names(which, cfg.load()))
+    except panel_schema.PanelError as e:
+        return jsonify({"error": str(e)}), 404
+
+
+@app.route("/api/panel/lists/<which>", methods=["POST"])
+def panel_list_set(which):
+    """{"add": name} or {"remove": name} -> {"ok", "message", "list"}"""
+    import panel_schema
+    import settings_rev
+    data = request.get_json(silent=True) or {}
+    add, remove = str(data.get("add") or "").strip(), str(data.get("remove") or "").strip()
+    if bool(add) == bool(remove):
+        return jsonify({"error": "Say one name to add or remove."}), 400
+    c = cfg.load()
+    try:
+        text = panel_schema.change_list(which, add, remove, c)
+    except panel_schema.PanelError as e:
+        return jsonify({"error": str(e)}), 400
+    if which == "prioritylaw":
+        cfg.save(c)
+        settings_rev.bump()
+        remote_control.nudge()
+        if bot.is_running():
+            bot.request_reload()
+    elif add and bot.is_running():
+        bot.request_ws_monitor(add)       # same as adding on the War page: check the new name now
+    g.discord_change = text
+    return jsonify({"ok": True, "message": text, "list": panel_schema.list_names(which, cfg.load())})
+
+
 @app.route("/api/panel/<tab>", methods=["GET"])
 def panel_get(tab):
     import panel_schema
