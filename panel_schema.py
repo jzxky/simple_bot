@@ -251,6 +251,9 @@ def describe_field(f, c, state=None) -> dict:
         out["min"], out["max"] = f["min"], f["max"]
     if f["note"]:
         out["note"] = f["note"]
+    if f["key"] == "action_type":
+        # So a quick command can offer the sub-options of the action it's switching to.
+        out["sub_options"] = {t: [{"value": v, "label": l} for v, l in subs] for t, subs in ACTION_SUBS.items()}
     return out
 
 
