@@ -678,6 +678,7 @@ function _buildPayload() {
     sync_online_time:   (document.getElementById("sync_online_time")||{checked:true}).checked,
     sync_lists:         (document.getElementById("sync_lists")||{checked:true}).checked,
     sync_groups:        (document.getElementById("sync_groups")||{checked:true}).checked,
+    sync_share_crash_reports: (document.getElementById("sync_share_crash_reports")||{checked:false}).checked,
     remote_enabled:     (document.getElementById("remote_enabled")||{checked:false}).checked,
     remote_share_actions: (document.getElementById("remote_share_actions")||{checked:true}).checked,
     remote_forward_comms: (document.getElementById("remote_forward_comms")||{checked:false}).checked,
