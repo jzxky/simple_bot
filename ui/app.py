@@ -49,7 +49,7 @@ NOTIFICATION_EVENTS = [
     ("warrants_outstanding", "Outstanding warrants (travel blocked)"),
     ("drug_stock_travel_block", "Carrying drug house stock (travel blocked)"),
     ("agg_not_available",   "Agg crime not available"),
-    ("agg_missing_item",    "Agg crime needs an item (switched to pickpocket)"),
+    ("agg_missing_item",    "Agg crime needs an item or weapon (switched to pickpocket)"),
     ("dog_trains_unavailable", "Dog trains unavailable"),
     ("no_available_earns",  "No available earns (earn planner)"),
     ("earn_crime_blocked",  "Earns blocked by high city crime"),

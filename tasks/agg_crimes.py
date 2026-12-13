@@ -62,6 +62,11 @@ def _notify_not_offered(state: GameState, crime: str):
     executor._notify(state, "agg_not_available", msg)
 
 
+def crime_swapped_out(crime: str) -> bool:
+    """True while `crime` is replaced by FALLBACK_CRIME for a missing item."""
+    return time.monotonic() < _missing_item_until.get(crime, 0)
+
+
 class AggCrimeTask(Task):
     priority = 50
     label = 'Agg Crimes'
