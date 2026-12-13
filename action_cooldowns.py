@@ -56,6 +56,11 @@ def should_skip_action_for_armed_robbery(state, action_cooldown_mins: int) -> bo
         return False
     if "gangster" in state.occupation.lower():
         return False
+    # No weapon — armed robbery is swapped for pickpocket for now, so there's
+    # nothing to hold the action timer for.
+    from tasks.agg_crimes import crime_swapped_out
+    if crime_swapped_out("armed"):
+        return False
     # An armed-robbery run is already in flight on the crime tab — hold the
     # action timer for it rather than estimating time-to-threshold below.
     if getattr(state, "agg_tab_active", False) and state.agg_tab_crime == "armed":

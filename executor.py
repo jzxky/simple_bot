@@ -3822,6 +3822,11 @@ def _armed_robbery_steps(action: Action, state: GameState):
                         state.record_agg_fail()
                     state.add_log(f"Armed robbery failed: {fail_msg}")
                     _log_agg(state, "armed", _agg_fail_result(fail_msg), name, fail_msg)
+                    if _MISSING_ITEM_RE.search(fail_msg):
+                        # "You need a weapon to commit an Armed Robbery!" — every
+                        # business says the same; the task swaps to pickpocket for
+                        # a while and notifies once (agg_crimes._handle_missing_item).
+                        state._agg_missing_item = ("armed", fail_msg)
                     if _is_own_business_msg(fail_msg):
                         _armed_blacklist_add(name)
                         state.add_log(f"Armed robbery: {name} is your own business — "
