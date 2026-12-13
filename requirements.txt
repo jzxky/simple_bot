@@ -1,5 +1,4 @@
 patchright
 flask
 beautifulsoup4
-discord.py
 python-dotenv
