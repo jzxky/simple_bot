@@ -41,6 +41,7 @@ log = logging.getLogger(__name__)
 
 REMOTE_ENVIRON_KEY = "simple_bot.remote_user"
 REMOTE_SID_ENVIRON_KEY = "simple_bot.remote_sid"
+REMOTE_VIA_ENVIRON_KEY = "simple_bot.remote_via"     # "discord" for the owner's Discord panel
 UNLOCK_IDLE = 12 * 3600    # remote password stays entered this long without use
 MAX_FAILS = 5              # wrong remote passwords before a lockout
 LOCKOUT = 300              # seconds
@@ -181,7 +182,8 @@ def handle(frame: dict) -> dict:
             r = c.open(path=frame.get("path") or "/", method=frame.get("method") or "GET",
                        headers=frame.get("headers") or {}, data=body,
                        environ_overrides={REMOTE_ENVIRON_KEY: frame.get("user") or "hub",
-                                          REMOTE_SID_ENVIRON_KEY: frame.get("rsid") or ""})
+                                          REMOTE_SID_ENVIRON_KEY: frame.get("rsid") or "",
+                                          REMOTE_VIA_ENVIRON_KEY: str(frame.get("via") or "")})
             data = r.get_data()
             headers = {k: v for k, v in r.headers.items() if k.lower() != "set-cookie"}
             status = r.status_code
@@ -260,9 +262,11 @@ def _worker(n: int):
         global _unpair_requested
         with _lock:
             known = _state["status"]
-        allow_plugins = bool(cfg.load().get("remote", {}).get("allow_plugins", False))
+        remote_cfg = cfg.load().get("remote", {})
+        allow_plugins = bool(remote_cfg.get("allow_plugins", False))
         payload = {"version": _version(), "session": _SESSION, "known_status": known,
-                   "plugins_allowed": allow_plugins, "plugins_state": plugin_sync.state()}
+                   "plugins_allowed": allow_plugins, "plugins_state": plugin_sync.state(),
+                   "discord_allowed": bool(remote_cfg.get("allow_discord", False))}
         code = _active_code()
         if code:
             payload["pair_code"] = code

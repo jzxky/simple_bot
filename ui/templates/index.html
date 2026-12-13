@@ -2284,6 +2284,10 @@
                 <label class="toggle-label"><input type="checkbox" id="remote_forward_comms" {% if config.get('remote', {}).get('forward_comms', False) %}checked{% endif %} {% if remote_session %}disabled{% endif %} onchange="autoSave()"><span class="toggle"></span></label>
               </label>
               <p class="setting-note">While this bot is paired, new in-game messages your character receives are sent to the hub, which DMs them to this bot's owner on Discord (the owner links Discord on the hub's Remote page). People the bot is shared with don't get them. Messages already in the inbox aren't sent.</p>
+              <label class="inline-toggle setting-row">Allow Discord control
+                <label class="toggle-label"><input type="checkbox" id="remote_allow_discord" {% if config.get('remote', {}).get('allow_discord', False) %}checked{% endif %} {% if remote_session %}disabled{% endif %} onchange="autoSave()"><span class="toggle"></span></label>
+              </label>
+              <p class="setting-note">Lets this bot's owner check it and start, pause or stop it from Discord with the Player Hub bot's <b>/panel</b> command. Only the owner can, once they have linked Discord on the hub's Remote page; people the bot is shared with can't. Every change made from Discord also shows here as a notification.</p>
               <label class="inline-toggle setting-row">Allow plugins from the hub
                 <label class="toggle-label"><input type="checkbox" id="remote_allow_plugins" {% if config.get('remote', {}).get('allow_plugins', False) %}checked{% endif %} {% if remote_session %}disabled{% endif %} onchange="autoSave()"><span class="toggle"></span></label>
               </label>
