@@ -924,6 +924,23 @@ def panel_lawyer():
     return jsonify({"ok": True, "lawyer": stored, "message": result.get("message") or ""})
 
 
+@app.route("/api/panel/notifications", methods=["GET"])
+def panel_notifications():
+    """Latest notifications for Discord's /notifications (newest first): unread
+    ones, or every one with ?all=1. Read-only: nothing is marked read."""
+    labels = dict(NOTIFICATION_EVENTS)
+    show_all = request.args.get("all") in ("1", "true")
+    notifs = [n for n in notifications_store.load()
+              if n.get("status") != "deleted" and (show_all or n.get("status") == "unread")]
+    notifs.sort(key=lambda n: n.get("id", ""), reverse=True)
+    unread = sum(1 for n in notifications_store.load() if n.get("status") == "unread")
+    return jsonify({"unread": unread, "notifications": [
+        {"id": n.get("id"), "created_at": n.get("created_at"), "ts": n.get("ts"),
+         "type": labels.get(n.get("event_type"), n.get("event_type") or ""),
+         "message": n.get("message") or "", "unread": n.get("status") == "unread"}
+        for n in notifs[:15]]})
+
+
 @app.route("/api/panel/lists/<which>", methods=["GET"])
 def panel_list_get(which):
     import panel_schema
