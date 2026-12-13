@@ -89,6 +89,38 @@ def drug_manufacture_cooldown_active() -> bool:
     return time.monotonic() < _drug_manufacture_cooldown_until
 
 
+# University enrollment fee couldn't be covered (cash + bank). Wait this long,
+# or until cash on hand reaches the fee, before trying to enroll again.
+_university_funds_cooldown_until: float = 0.0
+_university_fee_needed: int = 0
+UNIVERSITY_FUNDS_COOLDOWN = 900
+
+
+def university_funds_cooldown_active(clean_money=None) -> bool:
+    """True while university should wait for money to enroll."""
+    if time.monotonic() >= _university_funds_cooldown_until:
+        return False
+    if clean_money is not None and _university_fee_needed and clean_money >= _university_fee_needed:
+        return False
+    return True
+
+
+def university_funds_cooldown_remaining() -> int:
+    return max(0, int(_university_funds_cooldown_until - time.monotonic()))
+
+
+def _set_university_funds_cooldown(fee: int):
+    global _university_funds_cooldown_until, _university_fee_needed
+    _university_funds_cooldown_until = time.monotonic() + UNIVERSITY_FUNDS_COOLDOWN
+    _university_fee_needed = fee
+
+
+def clear_university_funds_cooldown():
+    global _university_funds_cooldown_until, _university_fee_needed
+    _university_funds_cooldown_until = 0.0
+    _university_fee_needed = 0
+
+
 _no_vehicle_cooldown_until: float = 0.0
 
 
@@ -162,6 +194,7 @@ def reset_all_cooldowns():
     _gym_travel_cooldown_until = 0.0
     _launder_cooldown_until = 0.0
     _launder_cooldown_city = ""
+    clear_university_funds_cooldown()
     global _deferred_travel
     _deferred_travel = None
 
@@ -3344,20 +3377,45 @@ def handle_university(action: Action, state: GameState):
                 state.add_log(f"University: study failed — {fail_msg}")
                 action_log.record(state, "university", "study", "fail", target=studying, message=fail_msg)
                 return
-            action_log.record(state, "university", "study", "success", target=studying,
-                              message=ok_div.get_text(' ', strip=True) if ok_div else "")
+            # "You have studied further towards your Science degree! (6 of 15 studies)"
+            holder = soup2.find("div", id="study_holder")
+            holder_text = holder.get_text(" ", strip=True) if holder else ""
+            prog = _re.search(r"towards your (\w+) degree.*?\((\d+)\s+of\s+(\d+)\s+stud",
+                              holder_text, _re.I | _re.S)
+            if prog:
+                p_name = prog.group(1).capitalize()
+                p_name = next((d for d in _DEGREES if d.lower() == p_name.lower()), p_name)
+                p_done, p_total = int(prog.group(2)), int(prog.group(3))
+                studying = studying or p_name
+                c = cfg.load()
+                c.setdefault("university", {})["progress"] = {
+                    "degree": p_name, "done": p_done, "total": p_total}
+                cfg.save(c)
+                msg = f"{p_name} {p_done}/{p_total} studies"
+                action_log.record(state, "university", "study", "success", target=p_name, message=msg)
+                state.add_log(f"University: studied {p_name} ({p_done} of {p_total} studies).")
+                return
+            else:
+                action_log.record(state, "university", "study", "success", target=studying,
+                                  message=ok_div.get_text(' ', strip=True) if ok_div else "")
             result = f" — {ok_div.get_text(' ', strip=True)}" if ok_div else ""
             page_text = soup2.get_text(" ").lower()
             if any(w in page_text for w in ("congratulations", "completed", "graduated", "degree awarded")):
                 degree_match = _re.search(r"degree in (\w+)", page_text, _re.I)
                 completed_name = degree_match.group(1).capitalize() if degree_match else None
+                if not completed_name:
+                    # Final study page doesn't show "(N of M studies)"; fall back
+                    # to the degree we last saw progress for.
+                    completed_name = (cfg.load().get("university", {})
+                                      .get("progress", {}).get("degree")) or None
                 if completed_name:
                     canonical = next((d for d in _DEGREES if d.lower() == completed_name.lower()), completed_name)
                     c = cfg.load()
                     completed = c.setdefault("university", {}).setdefault("completed", [])
                     if canonical not in completed:
                         completed.append(canonical)
-                        cfg.save(c)
+                    c["university"].pop("progress", None)
+                    cfg.save(c)
                     state.add_log(f"University: completed {canonical} degree{result or '.'}")
                     action_log.record(state, "university", "degree", "success", target=canonical,
                                       message=f"Completed {canonical} degree")
@@ -3381,8 +3439,12 @@ def handle_university(action: Action, state: GameState):
                     state.add_log(f"University: need ${fee:,} to enroll, withdrawing ${needed:,}.")
                     handle_withdraw(Action("withdraw", amount=needed), state)
                     if (state.clean_money or 0) < fee:
-                        state.add_log("University: insufficient funds after withdrawal — skipping.")
+                        _set_university_funds_cooldown(fee)
+                        state.add_log(
+                            f"University: insufficient funds after withdrawal — waiting "
+                            f"{UNIVERSITY_FUNDS_COOLDOWN // 60} min (or until ${fee:,} on hand).")
                         return
+            clear_university_funds_cooldown()
             _submit(accept_val)
             state.add_log(f"University: enrolled ({accept_val}).")
             continue  # re-parse — should now be the studying page
