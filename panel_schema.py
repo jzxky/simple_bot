@@ -249,7 +249,6 @@ INVEST_TERMS = [("3,2.25", "3 Hours @ 2.25%"), ("5,3", "5 Hours @ 3.0%"), ("7,3.
 MIDDLE_DRUGS = [("marijuana", "Marijuana"), ("ecstasy", "Ecstasy"), ("acid", "Acid"), ("speed", "Speed"),
                 ("ice", "P / ICE"), ("heroin", "Heroin"), ("cocaine", "Cocaine")]
 BIG = 10 ** 12
-STORE_MINUTES = [(m, f"{m} min") for m in range(1, 31)]
 GYM_ACTIVITIES = [("weights", "Hit the weights"), ("pool", "Do some lengths in the pool"),
                   ("treadmill", "Work the treadmill"), ("spa", "Have a spa/sauna")]
 CASINO_ACTIVITIES = [("slots", "Slots"), ("blackjack", "Blackjack")]
@@ -269,10 +268,11 @@ def _store(tab, section, title):
         return _field(tab, f"{section}_{key}", label, kind, (section, attr), group=title, **kw)
     return [
         f("enabled", f"Enable {'Bionics' if section == 'bionics' else 'Weapons Store'}", "bool", "enabled"),
-        f("interval_window", "Check interval — Window", "choice", "check_interval_window_minutes",
-          choices=STORE_MINUTES, cast=int),
-        f("interval_no_window", "Check interval — No window", "choice", "check_interval_no_window_minutes",
-          choices=STORE_MINUTES, cast=int),
+        # Numbers, not drop-downs: Discord menus hold 25 choices and the UI offers 1-30 minutes.
+        f("interval_window", "Check interval — Window (min)", "number", "check_interval_window_minutes",
+          cast=int, lo=1, hi=30),
+        f("interval_no_window", "Check interval — No window (min)", "number", "check_interval_no_window_minutes",
+          cast=int, lo=1, hi=30),
         f("use_time_window", "Check during window only", "bool", "use_time_window"),
         f("window_start", "Window start (HH:MM)", "text", "window_start", pattern=HHMM),
         f("window_end", "Window end (HH:MM)", "text", "window_end", pattern=HHMM),
