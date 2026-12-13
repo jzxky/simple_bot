@@ -43,10 +43,19 @@ class AutomationQueueTask(Task):
     def _wait(self) -> float:
         return self._next - time.monotonic()
 
+    def _hold_changed(self, state: GameState) -> bool:
+        """The action timer hold (Auto Jail Time, a manual hold, an armed robbery
+        coming up) started or ended since the last run: act now rather than at
+        the next scheduled check, so the queue is paused before it takes the
+        timer again and resumed as soon as the hold is released."""
+        return bool(self.identifier) and self._hold(state) != self._result.get("held", False)
+
     def can_run(self, state: GameState) -> bool:
         if self._result.get("done"):
             return False
-        return state.logged_in and not state.in_jail and self._wait() <= 0
+        if not state.logged_in or state.in_jail:
+            return False
+        return self._wait() <= 0 or self._hold_changed(state)
 
     def blocked_reasons(self, state):
         reasons = []
@@ -59,14 +68,17 @@ class AutomationQueueTask(Task):
         wait = self._wait()
         if wait > 0:
             reasons.append(f"Next check in {int(wait // 60)}m {int(wait % 60)}s")
+        if self.identifier and self._hold(state):
+            reasons.append("Action timer held — queue paused")
         if self._result.get("unavailable"):
             reasons.append("Not offered on the Automations page")
         return reasons
 
     def run(self, state: GameState, executor):
         self._result["next_poll"] = 120  # used if the handler fails part way
+        hold = bool(self.identifier) and self._hold(state)
         executor.execute(Action("automation_queue", identifier=self.identifier,
-                                label=self.label, batch=self.batch,
-                                hold=bool(self.identifier) and self._hold(state),
+                                label=self.label, batch=self.batch, hold=hold,
+                                force_page=hold != self._result.get("held", False),
                                 result=self._result), state)
         self._next = time.monotonic() + float(self._result.get("next_poll") or 120)

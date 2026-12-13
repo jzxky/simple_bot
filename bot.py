@@ -856,6 +856,7 @@ def _run(c: dict):
                         continue
 
                 try:
+                    _check_manual_hold(state)
                     sched.tick(state, executor)
 
                     if state.drug_store_tab_active and _drug_store_task is not None:
@@ -1220,6 +1221,45 @@ def request_withdraw(amount: int):
 
 def request_char_history_refresh():
     _char_history_queue.put(True)
+
+
+MANUAL_HOLD_MINUTES = 30
+
+
+def hold_actions(minutes: int = MANUAL_HOLD_MINUTES) -> bool:
+    """Hold the action timer for `minutes` (Income > Actions "Hold 30 min")."""
+    if _state is None:
+        return False
+    _state.manual_hold_until = time.time() + minutes * 60
+    _state.hold_action_timer = True
+    _state.add_log(f"Actions held for {minutes} minutes.")
+    return True
+
+
+def resume_actions(state=None, reason: str = "resumed") -> bool:
+    """End a manual hold. The action timer hold stays on if Auto Jail Time
+    is holding it for a jail break."""
+    state = state or _state
+    if state is None:
+        return False
+    was_held = state.manual_hold_until > 0
+    state.manual_hold_until = 0.0
+    if not state.auto_jail_hold and not jailbreak_plan_pending():
+        state.hold_action_timer = False
+    if was_held:
+        state.add_log(f"Actions hold {reason}.")
+    return True
+
+
+def _check_manual_hold(state):
+    """Expire a manual hold, and keep hold_action_timer on while one runs
+    (a jail break plan clears that flag when it finishes)."""
+    if not state.manual_hold_until:
+        return
+    if time.time() >= state.manual_hold_until:
+        resume_actions(state, "ended after 30 minutes")
+    elif not state.hold_action_timer:
+        state.hold_action_timer = True
 
 
 def request_jailbreak_plan(target: str, partner: str, hold_action_timer: bool):
