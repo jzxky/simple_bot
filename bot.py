@@ -55,6 +55,8 @@ from tasks.character_history import CharacterHistoryTask
 from tasks.obituary_history import ObituaryHistoryTask
 from tasks.jailbreak import PlanJailBreakTask, ExecuteJailBreakTask, CallOffJailBreakTask
 from tasks.auto_jail_time import AutoJailTimeTask, AutoJailTimeExecuteTask, AutoJailConsumablesRestoreTask
+from tasks import lawyer_rehire
+from tasks.lawyer_rehire import LawyerRehireTask
 from tasks.journal import JournalCheckTask, ArchiveJournalsTask, JournalActionTask, set_drug_trade_queue, set_illness_queue, set_repair_complete_queue, set_journal_action_queue
 from tasks.communications import CommsCheckTask, CommsSendTask, CommsArchiveTask, set_comms_send_queue, set_comms_archive_queue
 from tasks.middling import MiddlingTask, set_middling_queue
@@ -171,6 +173,8 @@ _illness_queue: queue.Queue = queue.Queue()
 set_illness_queue(_illness_queue)
 _repair_complete_queue: queue.Queue = queue.Queue()
 set_repair_complete_queue(_repair_complete_queue)
+_lawyer_rehire_queue: queue.Queue = queue.Queue()
+lawyer_rehire.set_queue(_lawyer_rehire_queue)
 set_journal_action_queue(_journal_action_queue)
 _jail_inmates_request: queue.Queue = queue.Queue(maxsize=1)
 _jail_inmates_result: queue.Queue = queue.Queue(maxsize=1)
@@ -447,6 +451,7 @@ def _build_scheduler(c: dict, old_sched: Scheduler = None, state: GameState = No
     sched.add(DrugTradeTask(_drug_trade_queue))
     sched.add(BlindEyeTask())
     sched.add(IllnessTask(_illness_queue))
+    sched.add(LawyerRehireTask(_lawyer_rehire_queue))
     sched.add(GymTask())
     sched.add(CasinoTask())
     sched.add(BankingInvestTask())
@@ -1061,7 +1066,7 @@ _stop_reason = ""
 # Game events found in journals (drug trades, illness, finished repairs) are
 # still worth acting on after a restart; everything else in a queue is a UI
 # click from the previous run.
-_KEEP_ON_START = ("_drug_trade_queue", "_illness_queue", "_repair_complete_queue")
+_KEEP_ON_START = ("_drug_trade_queue", "_illness_queue", "_repair_complete_queue", "_lawyer_rehire_queue")
 
 
 def _drop_stale_requests():
