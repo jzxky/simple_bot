@@ -115,6 +115,10 @@ DISCORD_ROUTES = {
     ("POST", "/stop"): "Bot stopped",
     ("POST", "/pause"): "Bot paused",
     ("POST", "/resume"): "Bot resumed",
+    # /update on Discord: the same steps as the Update button on the hub's Remote page.
+    ("GET", "/check_update"): "",
+    ("POST", "/apply_update"): "Update installed",
+    ("POST", "/restart"): "Bot restarted",
 }
 # Settings pages and quick commands (panel_schema.py); their notification
 # text says what changed.
@@ -925,6 +929,141 @@ def panel_lawyer():
         return jsonify({"error": result.get("message") or "The game didn't accept that lawyer."}), 400
     g.discord_change = f"Personal lawyer set to {stored}"
     return jsonify({"ok": True, "lawyer": stored, "message": result.get("message") or ""})
+
+
+# ---------------------------------------------------------------------------
+# One-off actions from Discord (/consume, /deposit, /withdraw, /middle, /fly,
+# /msg, /reply). Each queues the same work as the matching button in this UI.
+# ---------------------------------------------------------------------------
+
+CONSUMABLE_NAMES = {"marijuana": "Weed", "cocaine": "Cocaine", "ecstasy": "Ecstasy", "acid": "Acid",
+                    "speed": "Speed", "heroin": "Heroin", "pice": "P/Ice"}
+
+
+def _need_running(what: str):
+    if not bot.is_running():
+        return jsonify({"error": f"Start the bot to {what}."}), 409
+    return None
+
+
+@app.route("/api/panel/do/items", methods=["GET"])
+def panel_do_items():
+    """What /consume can use now: consumables and event items the bot holds."""
+    s = bot.state
+    items = [{"key": k, "label": n, "qty": int((s.consumables or {}).get(k) or 0), "event": False}
+             for k, n in CONSUMABLE_NAMES.items() if (s.consumables or {}).get(k)]
+    items += [{"key": n, "label": n, "qty": int(v.get("qty") or 0), "event": True}
+              for n, v in sorted((s.event_consumables or {}).items()) if (v or {}).get("qty")]
+    return jsonify({"items": items, "away": bool(s.current_city and s.home_city
+                                                 and s.current_city != s.home_city)})
+
+
+@app.route("/api/panel/do/<what>", methods=["POST"])
+def panel_do(what):
+    data = request.get_json(silent=True) or {}
+    s = bot.state
+    if what == "consume":
+        item = str(data.get("item") or "").strip()
+        refused = _need_running("use a consumable")
+        if refused:
+            return refused
+        if item in CONSUMABLE_NAMES:
+            if not (s.consumables or {}).get(item):
+                return jsonify({"error": f"No {CONSUMABLE_NAMES[item]} left."}), 400
+            if item != "ecstasy" and s.current_city and s.home_city and s.current_city != s.home_city:
+                return jsonify({"error": "Only Ecstasy can be used away from the home city."}), 400
+            bot.request_consume(item)
+            g.discord_change = f"Use {CONSUMABLE_NAMES[item]}"
+        else:
+            ev = next((n for n in (s.event_consumables or {}) if n.lower() == item.lower()), None)
+            if not ev:
+                return jsonify({"error": f"The bot doesn't hold any \"{item}\"."}), 400
+            if not (s.event_consumables[ev] or {}).get("qty"):
+                return jsonify({"error": f"No {ev} left."}), 400
+            bot.request_event_consume(ev)
+            g.discord_change = f"Use {ev}"
+        return jsonify({"ok": True, "message": f"Queued: {g.discord_change.lower()}."})
+
+    if what == "deposit":
+        refused = _need_running("deposit")
+        if refused:
+            return refused
+        bot.request_deposit()
+        g.discord_change = "Deposit to the bank"
+        return jsonify({"ok": True, "message": "Queued a deposit of the bot's clean money."})
+
+    if what == "withdraw":
+        refused = _need_running("withdraw")
+        if refused:
+            return refused
+        amount = _whole_number(data.get("amount"))
+        if not amount:
+            return jsonify({"error": "Say how much to withdraw."}), 400
+        bot.request_withdraw(amount)
+        g.discord_change = f"Withdraw ${amount:,}"
+        return jsonify({"ok": True, "message": f"Queued a withdrawal of ${amount:,}."})
+
+    if what == "middle":
+        refused = _need_running("middle drugs")
+        if refused:
+            return refused
+        cmd, error = _queue_middle(data, "Discord")
+        if error:
+            return jsonify({"error": error}), 400
+        g.discord_change = f"Middling: {cmd.lstrip('!')}"
+        return jsonify({"ok": True, "message": f"Queued {cmd}. Progress shows in the Drug Log."})
+
+    if what == "fly":
+        refused = _need_running("travel")
+        if refused:
+            return refused
+        target = str(data.get("city") or "").strip()
+        method = data.get("method") or "airport"
+        if method not in ("airport", "own_vehicle"):
+            return jsonify({"error": "Unknown travel method."}), 400
+        if not target:
+            return jsonify({"error": "Pick a city."}), 400
+        if s.current_city and target.lower() == s.current_city.lower():
+            return jsonify({"error": f"The bot is already in {s.current_city}."}), 400
+        if cfg.load().get("travel", {}).get("halt_all"):
+            return jsonify({"error": "Halt All Travel is on. Turn it off first (/travelhalt Off)."}), 400
+        retry = bool(data.get("retry")) and method == "airport"
+        bot.request_airport_task(target, method, retry)
+        how = "by plane" if method == "airport" else "by own vehicle"
+        g.discord_change = f"Travel to {target} {how}" + (" (retry every 10 min)" if retry else "")
+        return jsonify({"ok": True, "message": f"Queued travel to {target} {how}"
+                        + (", retrying every 10 minutes while the airport is closed." if retry else ".")})
+
+    if what == "fly_cancel":
+        bot.cancel_airport_task()
+        g.discord_change = "Travel retry cancelled"
+        return jsonify({"ok": True, "message": "Cancelled the travel retry.", "task": bot.get_airport_task()})
+
+    if what == "msg":
+        refused = _need_running("send messages")
+        if refused:
+            return refused
+        body = str(data.get("body") or "").strip()
+        if not body:
+            return jsonify({"error": "Write a message."}), 400
+        if len(body) > 2000:
+            return jsonify({"error": "That message is too long (2,000 characters at most)."}), 400
+        conv_id = str(data.get("conv_id") or "").strip()
+        if conv_id:
+            bot.request_reply_comms(conv_id, body)
+            who = str(data.get("to") or "").strip()
+            g.discord_change = "Reply sent" + (f" to {who}" if who else "")
+            return jsonify({"ok": True, "message": g.discord_change + "."})
+        to_name = _living_player(data.get("to"))
+        if not to_name:
+            return jsonify({"error": f"\"{str(data.get('to') or '').strip()}\" isn't a living player "
+                                     "in the bot's player database."}), 400
+        subject = str(data.get("subject") or "").strip()[:100]
+        bot.request_send_comms(to_name, subject, body)
+        g.discord_change = f"Message sent to {to_name}"
+        return jsonify({"ok": True, "message": g.discord_change + "."})
+
+    return jsonify({"error": "Unknown action."}), 404
 
 
 @app.route("/api/panel/notifications", methods=["GET"])
@@ -1873,23 +2012,31 @@ def drugs_players():
 def drugs_middle():
     """Run the !middle command from the Drugs tab: same checks and queue as the in-game
     command; results go to the log (Drug Log) instead of a comms reply."""
+    cmd, error = _queue_middle(request.get_json(silent=True) or {}, "the UI")
+    if error:
+        return jsonify({"ok": False, "message": error + " — pick from the suggestions."
+                        if error.startswith("Not a living") else error}), 400
+    return jsonify({"ok": True, "message": f"Queued {cmd} — progress shows in the Drug Log below."})
+
+
+def _queue_middle(data: dict, source: str):
+    """Queue a !middle run from {"runner", "buyer", "drugs", "all"}.
+    Returns (command text, None) or (None, why not)."""
     from tasks.middling import MIDDLE_DRUGS, describe_command
-    data = request.get_json(silent=True) or {}
     if not cfg.load().get("middling", {}).get("enabled", False):
-        return jsonify({"ok": False, "message": "Turn on Enable Middling first."}), 400
+        return None, "Turn on Enable Middling first."
     runner = _living_player(data.get("runner"))
     buyer = _living_player(data.get("buyer"))
     missing = [str(n or "").strip() for n, p in ((data.get("runner"), runner), (data.get("buyer"), buyer)) if not p]
     if missing:
-        return jsonify({"ok": False, "message": "Not a living player in the player database: "
-                        + ", ".join(missing) + " — pick from the suggestions."}), 400
+        return None, "Not a living player in the player database: " + ", ".join(missing)
     drugs = [k for k in MIDDLE_DRUGS if k in set(data.get("drugs") or [])]
     item = {"runner": runner, "buyer": buyer, "drugs": drugs, "unknown": [],
             "all": bool(data.get("all"))}
     bot.request_middle(item)
     cmd = describe_command(item)
-    bot.state.add_log(f"Middling command queued from the UI: {cmd}")
-    return jsonify({"ok": True, "message": f"Queued {cmd} — progress shows in the Drug Log below."})
+    bot.state.add_log(f"Middling command queued from {source}: {cmd}")
+    return cmd, None
 
 
 @app.route("/drugs/middle-blacklist", methods=["POST"])
