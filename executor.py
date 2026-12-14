@@ -5224,12 +5224,20 @@ def _jailbreak_result(soup) -> str:
 
     The result sits inside the right-hand td.s1 as one or more <p> tags.
     """
-    td = soup.find("td", class_="s1")
-    if td:
-        parts = [p.get_text(" ", strip=True) for p in td.find_all("p") if p.get_text(strip=True)]
-        if parts:
-            return " ".join(parts)
-    return ""
+    # The first td.s1 is often an empty spacer cell, so look through them all.
+    parts = []
+    for td in soup.find_all("td", class_="s1"):
+        parts += [p.get_text(" ", strip=True) for p in td.find_all("p") if p.get_text(strip=True)]
+    return " ".join(" ".join(parts).split())
+
+
+# Text the game shows once a jail break has been planned successfully.
+_JAILBREAK_PLANNED_TEXT = "partner has been notified of the jail break"
+
+
+def _jailbreak_planned(soup) -> bool:
+    text = " ".join(soup.get_text(" ", strip=True).split()).lower()
+    return _JAILBREAK_PLANNED_TEXT in text
 
 
 def handle_jailbreak_plan(action: Action, state: GameState):
@@ -5296,8 +5304,15 @@ def _jailbreak_plan(action: Action, state: GameState):
 
     soup = BeautifulSoup(page.content(), "html.parser")
     msg = _jailbreak_result(soup)
-    state.add_log(f"Jail break planned (target: {target}, partner: {partner}): {msg or 'submitted.'}")
-    state.hold_action_timer = hold
+    if _jailbreak_planned(soup):
+        state.add_log(f"Jail break planned (target: {target}, partner: {partner}): "
+                      f"partner notified. Arrange a time for all three to be online.")
+        state.hold_action_timer = hold
+    else:
+        state.add_log(f"Jail break plan failed (target: {target}, partner: {partner}): "
+                      f"{msg or 'no confirmation from the game.'}")
+        if hold:
+            state.hold_action_timer = False
     _refresh_state(state)
 
 
