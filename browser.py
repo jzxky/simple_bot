@@ -25,6 +25,9 @@ _page: Page = None
 # page() at its own tab without redirecting the main thread's navigations.
 _local = threading.local()
 _main_thread: "threading.Thread | None" = None
+# PID of the main browser's patchright driver (node). Chrome runs as its child,
+# so killing this process tree always reaches the bot's own Chrome.
+_driver_pid: "int | None" = None
 
 _NAV_FAIL_THRESHOLD = 3
 _nav_fail_count = 0
@@ -105,9 +108,11 @@ def launch_ephemeral_context(pw, headless: bool = False):
 
 
 def start(headless: bool = False):
-    global _playwright, _context, _page, _main_thread, _started_at
+    global _playwright, _context, _page, _main_thread, _started_at, _driver_pid
     _main_thread = threading.current_thread()
-    _playwright = sync_playwright().start()
+    cm = sync_playwright()
+    _playwright = cm.start()
+    _driver_pid = _driver_pid_of(cm)
     _context = launch_context(_playwright, PROFILE_DIR, headless)
     _page = _context.pages[0] if _context.pages else _context.new_page()
     _prepare_page(_page)
@@ -116,6 +121,15 @@ def start(headless: bool = False):
     _nav_fail_count = 0
     _started_at = time.monotonic()
     print("[browser] Browser launched.")
+
+
+def _driver_pid_of(cm) -> "int | None":
+    """PID of the node driver a sync_playwright() context manager started
+    (private patchright internals, so None when they change)."""
+    try:
+        return int(cm._connection._transport._proc.pid)
+    except Exception:
+        return None
 
 
 # page.content() raises "Unable to retrieve content because the page is
@@ -418,7 +432,7 @@ def _chrome_main_pids(profile_dir: str) -> "list[int]":
             ["powershell", "-NoProfile", "-Command",
              "Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | "
              "ForEach-Object { \"$($_.ProcessId)`t$($_.CommandLine)\" }"],
-            capture_output=True, text=True, timeout=30,
+            capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
         rows = [line.split("\t", 1) for line in out.splitlines() if "\t" in line]
     else:
@@ -435,25 +449,84 @@ def _chrome_main_pids(profile_dir: str) -> "list[int]":
     return pids
 
 
-def kill_main_chrome() -> int:
-    """Force-close the main browser's Chrome (only the one on the bot's own
-    profile; side browsers and your own Chrome are left alone). Safe from any
-    thread. Returns how many processes were killed."""
+def _kill_tree(pid: int) -> bool:
+    """Force-kill `pid` and everything it started. True if it was killed."""
     import signal
     import subprocess
     import sys
-    killed = 0
-    for pid in _chrome_main_pids(PROFILE_DIR):
+    if sys.platform == "win32":
+        r = subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True,
+                           stdin=subprocess.DEVNULL, timeout=30,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return r.returncode == 0
+    try:
+        out = subprocess.run(["ps", "-A", "-o", "pid=,ppid="], capture_output=True,
+                             text=True, timeout=10).stdout
+        kids: "dict[int, list[int]]" = {}
+        for line in out.split("\n"):
+            parts = line.split()
+            if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
+                kids.setdefault(int(parts[1]), []).append(int(parts[0]))
+        todo, tree = [pid], []
+        while todo:
+            p = todo.pop()
+            tree.append(p)
+            todo.extend(kids.get(p, []))
+    except Exception:
+        tree = [pid]
+    killed = False
+    for p in reversed(tree):
         try:
-            if sys.platform == "win32":
-                subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True,
-                               timeout=30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            else:
-                os.kill(pid, signal.SIGKILL)
-            killed += 1
-        except Exception as e:
-            print(f"[browser] Couldn't kill Chrome {pid}: {e}")
+            os.kill(p, signal.SIGKILL)
+            killed = killed or p == pid
+        except OSError:
+            pass
     return killed
+
+
+def kill_main_chrome() -> "tuple[int, str]":
+    """Force-close the main browser's Chrome (only the one on the bot's own
+    profile; side browsers and your own Chrome are left alone). Safe from any
+    thread. Returns (how many process trees were killed, a short note on what
+    happened for the log).
+
+    Kills the Chrome found on the bot's profile and also the main browser's
+    patchright driver with everything under it. The driver kill is what makes
+    this reliable: it does not depend on reading other processes' command
+    lines (which can come back empty on Windows), and it also frees the bot
+    when the driver itself, not Chrome, is the part that stopped answering.
+    Either way the stuck call fails as "browser closed" and the bot restarts
+    the browser."""
+    killed = 0
+    notes = []
+    try:
+        pids = _chrome_main_pids(PROFILE_DIR)
+    except Exception as e:
+        pids = []
+        notes.append(f"profile lookup failed: {str(e).splitlines()[0][:100]}")
+    for pid in pids:
+        try:
+            if _kill_tree(pid):
+                killed += 1
+        except Exception as e:
+            notes.append(f"Chrome {pid}: {e}")
+    if not pids:
+        notes.append("no Chrome found on the bot profile")
+    pid = _driver_pid
+    if pid:
+        try:
+            if _kill_tree(pid):
+                killed += 1
+                notes.append(f"closed browser driver {pid}")
+            else:
+                notes.append(f"browser driver {pid} already gone")
+        except Exception as e:
+            notes.append(f"driver {pid}: {e}")
+    else:
+        notes.append("browser driver PID unknown")
+    note = "; ".join(notes)
+    print(f"[browser] kill_main_chrome: killed {killed} ({note})")
+    return killed, note
 
 
 def is_lost_error(err) -> bool:
