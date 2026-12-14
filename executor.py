@@ -6673,12 +6673,20 @@ def handle_check_comms(action: Action, state: GameState):
                         if (msgs and len(msgs) > old_msg_count
                                 and m_sender.lower() != (state.own_name or "").lower()):
                             body_text = latest_msg.get("body", "")
-                            from tasks.middling import looks_like_bot_reply, is_blacklisted
+                            from tasks.middling import looks_like_bot_reply, is_blacklisted, is_restricted
                             parsed = parse_middle_command(body_text)
                             if parsed and looks_like_bot_reply(body_text):
                                 parsed = None
                             elif parsed and is_blacklisted(m_sender, c_snap):
                                 state.add_log(f"Middling command from {m_sender} ignored: on the middling blacklist")
+                                parsed = None
+                            elif parsed and is_restricted(m_sender, c_snap):
+                                from tasks.middling import notify_sender, may_send_rejection, RESTRICTED_REPLY
+                                state.add_log(f"Middling command from {m_sender} rejected: not on the Friendly list")
+                                if may_send_rejection(cid):
+                                    notify_sender(state, {"sender": m_sender, "conv_id": cid}, RESTRICTED_REPLY)
+                                else:
+                                    state.add_log("Middling: rejection reply skipped (already replied to this conversation recently)")
                                 parsed = None
                             elif parsed:
                                 from tasks.middling import describe_command, notify_sender, may_send_rejection, reply_label

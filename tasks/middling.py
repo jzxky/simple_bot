@@ -160,6 +160,23 @@ def is_blacklisted(sender: str, cfg_snapshot: "dict | None" = None) -> bool:
     return bool(name) and any(str(n).strip().lower() == name for n in bl)
 
 
+RESTRICTED_REPLY = ("Use of the middle command is currently restricted. "
+                    "Please message the boss if you feel a mistake has been made.")
+
+
+def is_restricted(sender: str, cfg_snapshot: "dict | None" = None) -> bool:
+    """True when "Friendly players only" is on and the sender isn't on the Friendly list
+    (War Mode Friendlies or a Friendly-type group). Only in-game !middle commands are
+    checked; Run Middle Command in the bot UI is never restricted."""
+    if cfg_snapshot is None:
+        import config as cfg
+        cfg_snapshot = cfg.load()
+    if not cfg_snapshot.get("middling", {}).get("friendly_only", False):
+        return False
+    import case_targets
+    return case_targets.relation(sender) != "friendly"
+
+
 # Conversations the bot last sent a rejection to, and when: at most one rejection per
 # conversation per window, so two bots can never ping-pong error replies.
 _REJECT_WINDOW_SECS = 600

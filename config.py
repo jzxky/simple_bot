@@ -323,6 +323,8 @@ DEFAULT_CONFIG = {
     },
     "middling": {
         "enabled": False,
+        # In-game !middle only from Friendly players; others get a "restricted" reply
+        "friendly_only": False,
         "max_on_hand": 500,
         # --all runs give up when the buyer hasn't accepted an offer within this long
         "accept_timeout_mins": 30,
