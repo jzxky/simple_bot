@@ -425,7 +425,10 @@ def _chrome_main_pids(profile_dir: str) -> "list[int]":
     """PIDs of the top Chrome process(es) running on `profile_dir`."""
     import subprocess
     import sys
-    want = os.path.normcase(os.path.abspath(profile_dir))
+    # Both spellings: on macOS a folder can be reached through a symlink
+    # (/var -> /private/var) and Chrome may report either one.
+    wants = {os.path.normcase(os.path.abspath(profile_dir)),
+             os.path.normcase(os.path.realpath(profile_dir))}
     rows = []
     if sys.platform == "win32":
         out = subprocess.run(
@@ -436,7 +439,7 @@ def _chrome_main_pids(profile_dir: str) -> "list[int]":
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
         rows = [line.split("\t", 1) for line in out.splitlines() if "\t" in line]
     else:
-        out = subprocess.run(["ps", "-A", "-o", "pid=,args="], capture_output=True,
+        out = subprocess.run(["ps", "-A", "-ww", "-o", "pid=,args="], capture_output=True,
                              text=True, timeout=10).stdout
         rows = [line.strip().split(None, 1) for line in out.splitlines() if line.strip()]
     pids = []
@@ -444,7 +447,10 @@ def _chrome_main_pids(profile_dir: str) -> "list[int]":
         if len(row) != 2 or not row[0].strip().isdigit():
             continue
         cmd = os.path.normcase(row[1])
-        if want in cmd and "--type=" not in cmd and "chrome" in cmd:
+        # normcase leaves case alone off Windows, and macOS Chrome is
+        # ".../Google Chrome.app/Contents/MacOS/Google Chrome": compare lowercased.
+        # -ww above stops macOS ps cutting the long command line short.
+        if any(w in cmd for w in wants) and "--type=" not in cmd and "chrome" in cmd.lower():
             pids.append(int(row[0]))
     return pids
 
