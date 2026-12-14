@@ -131,9 +131,9 @@ def _stuck_watchdog(state, stop: threading.Event):
             state.add_log(f"Bot stuck for {mins} min waiting on Chrome ({task}) — closing Chrome so it restarts.")
             crash_report.capture("timeout", RuntimeError(f"Stuck in a browser call for {mins} min during {task}"),
                                  state, task, with_page=False)
-            n = browser.kill_main_chrome()
+            n, note = browser.kill_main_chrome()
             if not n:
-                state.add_log("Couldn't find the bot's Chrome to close — restart the bot if it stays stuck.")
+                state.add_log(f"Couldn't find the bot's Chrome to close ({note}) — restart the bot if it stays stuck.")
             browser.beat_from_watchdog()
             seen = 0
         except Exception as e:
