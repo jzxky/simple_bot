@@ -612,6 +612,7 @@ function _buildPayload() {
     autobuy_price_cocaine:   parseInt((document.getElementById("autobuy_price_cocaine")||{value:0}).value)||0,
     autobuy_qty_cocaine:     parseInt((document.getElementById("autobuy_qty_cocaine")||{value:0}).value)||0,
     middling_enabled: (document.getElementById("middling_enabled")||{checked:false}).checked,
+    middling_friendly_only: (document.getElementById("middling_friendly_only")||{checked:false}).checked,
     drug_house_allow_travel: (document.getElementById("drug_house_allow_travel")||{checked:false}).checked,
     drug_house_default_prices: _drugHouseDefaults(),
     middling_max_on_hand: parseInt((document.getElementById("middling_max_on_hand")||{value:500}).value)||500,

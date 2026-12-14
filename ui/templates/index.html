@@ -1356,6 +1356,16 @@
               <div id="middle-result" class="sell-hint"></div>
 
               <h4 style="margin-top:12px">Blacklist</h4>
+              <label class="inline-toggle setting-row">
+                Friendly players only
+                <label class="toggle-label">
+                  <input type="checkbox" id="middling_friendly_only"
+                    {% if mid_cfg.get('friendly_only') %}checked{% endif %}
+                    onchange="autoSave()">
+                  <span class="toggle"></span>
+                </label>
+              </label>
+              <p class="placeholder">When on, in-game <code>!middle</code> commands are only accepted from players on the Friendly list (War Mode Friendlies or a Friendly-type group). Anyone else is told use of the middle command is currently restricted and to message the boss if they feel a mistake has been made. Run Middle Command above is not affected.</p>
               <p class="placeholder">In-game <code>!middle</code> commands from these players are ignored (no reply is sent).</p>
               <div class="setting-row">
                 <label for="middle_blacklist">Add player</label>

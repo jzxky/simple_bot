@@ -661,6 +661,8 @@ def _apply_payload(c: dict, data: dict) -> dict:
 
     c.setdefault("middling", {})
     c["middling"]["enabled"] = data.get("middling_enabled", False)
+    if "middling_friendly_only" in data:
+        c["middling"]["friendly_only"] = bool(data["middling_friendly_only"])
     if isinstance(data.get("drug_house_default_prices"), dict):
         c.setdefault("drug_house", {})["default_prices"] = {
             k: int(v) for k, v in data["drug_house_default_prices"].items()
