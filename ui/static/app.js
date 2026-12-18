@@ -1787,6 +1787,7 @@ function sellHideAc() { document.getElementById("sell-ac").hidden = true; }
 // ---------------------------------------------------------------------------
 
 let _txAcIdx = -1;
+const TX_FEE_RATE = 0.02;  // the game charges a 2% fee on top of the amount sent
 let _txSending = false;
 
 function _txPlayerMatch() {
@@ -1860,7 +1861,10 @@ function openTxConfirm() {
   if (!txValidate()) return;
   const name = _txPlayerMatch().username;
   const amount = _parseSellPrice(document.getElementById("tx-amount").value);
+  const fee = Math.ceil(amount * TX_FEE_RATE);
   document.getElementById("tx-confirm-amount").textContent = "$" + amount.toLocaleString("en-US");
+  document.getElementById("tx-confirm-fee").textContent = "$" + fee.toLocaleString("en-US");
+  document.getElementById("tx-confirm-total").textContent = "$" + (amount + fee).toLocaleString("en-US");
   document.getElementById("tx-confirm-name").textContent = name;
   document.getElementById("tx-confirm-btn").disabled = false;
   document.getElementById("tx-confirm").classList.add("active");
