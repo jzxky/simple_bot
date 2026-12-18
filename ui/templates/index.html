@@ -3118,6 +3118,10 @@
     <h3 id="tx-confirm-title">Confirm transfer</h3>
     <p class="tx-confirm-amount" id="tx-confirm-amount"></p>
     <p class="tx-confirm-to">to <b id="tx-confirm-name"></b></p>
+    <div class="tx-confirm-fee">
+      <div><span>Transfer fee (2%)</span><b id="tx-confirm-fee"></b></div>
+      <div class="tx-confirm-total"><span>Total cost</span><b id="tx-confirm-total"></b></div>
+    </div>
     <div>
       <button type="button" class="action-btn" onclick="closeTxConfirm()">Cancel</button>
       <button type="button" class="action-btn tx-confirm-btn" id="tx-confirm-btn" onclick="submitTransfer()">Confirm</button>

@@ -2304,6 +2304,9 @@ body.setup-open { overflow: hidden; }
 .tx-confirm-box { max-width: 340px; }
 .tx-confirm-amount { margin: 2px 0 0; font-size: 1.6rem; font-weight: 700; color: var(--accent); }
 .tx-confirm-to { margin: 0 0 4px; }
+.tx-confirm-box .tx-confirm-fee { display: block; width: 100%; margin: 6px 0 10px; padding-top: 6px; border-top: 1px solid var(--border); font-size: 0.9rem; }
+.tx-confirm-box .tx-confirm-fee > div { display: flex; justify-content: space-between; gap: 12px; }
+.tx-confirm-total { margin-top: 2px; font-weight: 700; }
 .tx-confirm-btn { background: var(--accent); border-color: var(--accent); color: var(--bg); }
 .tx-confirm-btn:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 
