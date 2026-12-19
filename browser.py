@@ -376,6 +376,13 @@ BROWSER_LOST_MARKERS = (
     "Target crashed",
     "has been closed",
     "ERR_INSUFFICIENT_RESOURCES",
+    # patchright's own link to Chrome is broken: its event loop on the bot
+    # thread is gone, so every later call fails the same way (seen as
+    # ": no running event loop" on every action, forever). Only a fresh
+    # browser (new driver + loop) recovers.
+    "no running event loop",
+    "Event loop is closed",
+    "Playwright connection closed",
 )
 
 
