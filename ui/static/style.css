@@ -1608,11 +1608,13 @@ input.input-unsaved { color: var(--red) !important; }
 .pl-act-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
 .pl-act-btn:disabled { opacity: .5; cursor: default; }
 .pl-act-result { font-size: 0.78rem; padding: 6px 4px 2px; color: var(--muted); white-space: normal; }
+.pl-act-menu-head-sm { font-size: 0.85rem; padding: 2px 4px 6px; border-bottom: 1px solid var(--border); margin-bottom: 2px; }
+.pl-profile-box .pl-rel { margin-left: 0; }
 .pl-act-menu-top { text-align: center; padding: 8px 4px 4px; border-bottom: 1px solid var(--border); margin-bottom: 4px; }
 .pl-act-avatar { width: 120px; height: 120px; object-fit: cover; border-radius: 50%; border: 2px solid var(--border); display: block; margin: 0 auto 6px; }
 .pl-act-details { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 4px; }
 .pl-act-row { display: flex; gap: 6px; font-size: 0.76rem; }
-.pl-act-row > span { color: var(--muted); flex: 0 0 34px; }
+.pl-act-row > span { color: var(--muted); flex: 0 0 44px; }
 .pl-act-row > b { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pl-act-unknown { color: var(--muted); font-style: italic; }
 .pl-act-ok { color: #4ade80; }

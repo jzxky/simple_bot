@@ -5930,13 +5930,13 @@ function _plActiveRowHtml(r) {
   const rank = r.p && r.p.rank ? ` · ${r.p.rank}` : "";
   return `<tr>
     <td class="pl-at-name"><button type="button" class="pl-active-name${mayor}" style="color:${color}"
-        onclick="plOpenActMenu(event, ${escJsStr(r.name)}, '${r.where}')">${escHtml(r.name)}</button>${tag}</td>
+        onclick="plOpenActMenu(event, ${escJsStr(r.name)}, '${r.where}', 'profile')">${escHtml(r.name)}</button>${tag}</td>
     <td><span class="pl-where pl-where-${r.where}">${_ACTIVE_WHERE_LABEL[r.where]}</span></td>
     <td class="pl-at-hide-m">${escHtml(job + rank)}</td>
     <td class="pl-at-hide-m">${escHtml(r.p ? (r.p.homecity || "?") : "?")}</td>
     <td class="pl-at-acts"><span class="pl-at-acts-full">${_plActiveActions(r)}</span>
       <button type="button" class="pl-act-mini pl-at-acts-m"
-        onclick="plOpenActMenu(event, ${escJsStr(r.name)}, '${r.where}')">Act ▾</button></td>
+        onclick="plOpenActMenu(event, ${escJsStr(r.name)}, '${r.where}', 'actions')">Act ▾</button></td>
   </tr>`;
 }
 
@@ -6011,13 +6011,15 @@ function plRenderActive() {
 
 // Inline row buttons: same requests as the popup's, result shown in a small toast.
 function plQuickInteract(ev, crime, username, where) {
-  plOpenActMenu(ev, username, where);
+  plOpenActMenu(ev, username, where, "actions");
   plDoInteract(crime, username);
 }
 
 let _actMenuEl = null;
 
-function plOpenActMenu(ev, username, groupKey) {
+// mode "actions": just the action buttons (Act button, inline row buttons).
+// mode "profile": avatar and player details, no actions (tapping a name).
+function plOpenActMenu(ev, username, groupKey, mode) {
   ev.stopPropagation();
   plCloseActMenu();
 
@@ -6040,25 +6042,34 @@ function plOpenActMenu(ev, username, groupKey) {
 
   const p       = _plOccByName()[username.toLowerCase()];
   const nameCol = p ? _careerColor(p.occupation) : _CAREER_COLORS["Other"];
-  const rowsHtml = p
-    ? `<div class="pl-act-row"><span>City</span><b>${escHtml(p.homecity || "?")}</b></div>` +
-      `<div class="pl-act-row"><span>Job</span><b>${escHtml(p.occupation || "?")}</b></div>` +
-      `<div class="pl-act-row"><span>Rank</span><b>${escHtml(p.rank || "?")}</b></div>`
-    : `<div class="pl-act-row pl-act-unknown">Not in player DB</div>`;
-  const avatarHtml = (p && p.pic_url)
-    ? `<img class="pl-act-avatar" src="/api/player_image/${encodeURIComponent(username)}" alt=""
-            onerror="this.style.display='none'">`
-    : "";
-
   const el = document.createElement("div");
-  el.className = "pl-act-menu";
-  el.innerHTML =
-    `<div class="pl-act-menu-top">${avatarHtml}<div class="pl-act-menu-head" style="color:${nameCol}">${escHtml(username)}</div></div>` +
-    `<div class="pl-act-details">${rowsHtml}</div>` +
-    actions.map(([kind, label]) =>
-      `<button class="pl-act-btn" onclick="plDoInteract('${kind}', ${escJsStr(username)})">${escHtml(label)}</button>`
-    ).join("") +
-    `<div class="pl-act-result" style="display:none"></div>`;
+  if (mode === "profile") {
+    const row = (k, v) => v ? `<div class="pl-act-row"><span>${k}</span><b>${escHtml(v)}</b></div>` : "";
+    const rel = _plRelations[username.toLowerCase()];
+    const relHtml = rel === "opps" ? `<span class="pl-rel pl-rel-opps">Opp</span>`
+                  : rel === "friendly" ? `<span class="pl-rel pl-rel-friendly">Friendly</span>` : "";
+    const rowsHtml = p
+      ? row("City", p.homecity || "?") + row("Job", p.occupation || "?") + row("Rank", p.rank || "?") +
+        row("Crew", p.crew_name) + row("Group", p.group_name || p.group) +
+        row("Where", _ACTIVE_WHERE_LABEL[groupKey])
+      : `<div class="pl-act-row pl-act-unknown">Not in player DB</div>`;
+    const avatarHtml = (p && p.pic_url)
+      ? `<img class="pl-act-avatar" src="/api/player_image/${encodeURIComponent(username)}" alt=""
+              onerror="this.style.display='none'">`
+      : "";
+    el.className = "pl-act-menu pl-profile-box";
+    el.innerHTML =
+      `<div class="pl-act-menu-top">${avatarHtml}<div class="pl-act-menu-head" style="color:${nameCol}">${escHtml(username)}</div>${relHtml}</div>` +
+      `<div class="pl-act-details">${rowsHtml}</div>`;
+  } else {
+    el.className = "pl-act-menu";
+    el.innerHTML =
+      `<div class="pl-act-menu-head pl-act-menu-head-sm" style="color:${nameCol}">${escHtml(username)}</div>` +
+      actions.map(([kind, label]) =>
+        `<button class="pl-act-btn" onclick="plDoInteract('${kind}', ${escJsStr(username)})">${escHtml(label)}</button>`
+      ).join("") +
+      `<div class="pl-act-result" style="display:none"></div>`;
+  }
   document.body.appendChild(el);
   _actMenuEl = el;
 
