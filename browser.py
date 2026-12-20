@@ -111,7 +111,13 @@ def start(headless: bool = False):
     global _playwright, _context, _page, _main_thread, _started_at, _driver_pid
     _main_thread = threading.current_thread()
     cm = sync_playwright()
-    _playwright = cm.start()
+    try:
+        _playwright = cm.start()
+    except Exception as e:
+        hint = driver_start_hint()
+        if hint:
+            raise RuntimeError(f"{e}. {hint}") from e
+        raise
     _driver_pid = _driver_pid_of(cm)
     _context = launch_context(_playwright, PROFILE_DIR, headless)
     _page = _context.pages[0] if _context.pages else _context.new_page()
@@ -121,6 +127,48 @@ def start(headless: bool = False):
     _nav_fail_count = 0
     _started_at = time.monotonic()
     print("[browser] Browser launched.")
+
+
+# Windows NTSTATUS a program exits with when it can't even start
+# (STATUS_DLL_INIT_FAILED, shown as "0xc0000142" in an error popup).
+_WIN_DLL_INIT_FAILED = 0xC0000142
+
+
+def driver_start_hint() -> str:
+    """When patchright's driver didn't start, run its node.exe on its own to
+    find out why. Returns a plain-English hint for the log, or "" when node
+    starts fine (the problem is somewhere else) or can't be checked.
+
+    On Windows a driver that dies at once only shows up as
+    "[WinError 233] No process is on the other end of the pipe", which says
+    nothing about the cause."""
+    import subprocess
+    import sys
+    try:
+        from patchright._impl._driver import compute_driver_executable
+        node = compute_driver_executable()[0]
+    except Exception:
+        return ""
+    if not os.path.exists(node):
+        return f"The browser driver is missing ({node}). Reinstall the bot."
+    try:
+        r = subprocess.run([node, "--version"], capture_output=True, text=True, timeout=30,
+                           stdin=subprocess.DEVNULL,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except Exception as e:
+        return f"The browser driver (node) could not be run: {str(e).splitlines()[0][:150]}"
+    if r.returncode == 0:
+        return ""
+    code = r.returncode & 0xFFFFFFFF
+    if sys.platform == "win32" and code == _WIN_DLL_INIT_FAILED:
+        return ("Windows refused to start the browser driver (node.exe error 0xc0000142, "
+                "the same error git.exe can show). This is Windows, not the bot: other "
+                "programs started in the background fail the same way. Usual causes are "
+                "antivirus blocking node.exe, the bot being started without a normal "
+                "desktop (Task Scheduler, a service or SSH), or Windows running out of "
+                "desktop memory with many programs open. Start the bot by double-clicking "
+                "it while logged in, and allow node.exe in your antivirus")
+    return f"The browser driver (node) exits with code 0x{code:08x} when run on its own"
 
 
 def _driver_pid_of(cm) -> "int | None":
