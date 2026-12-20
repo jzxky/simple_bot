@@ -1340,19 +1340,44 @@ def resume():
     return jsonify({"running": True, "paused": False})
 
 
+# On Windows, keep git from flashing a console window (and from waiting on
+# stdin) every time it runs.
+_NO_WINDOW = {"stdin": subprocess.DEVNULL,
+              "creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
+
+_git_repo_cached: "bool | None" = None
+
+
 def _is_git_repo() -> bool:
+    """Whether the bot runs from a git checkout. Worked out once and cached:
+    /status asks on every poll, and spawning git each time kept popping up
+    a git.exe error on machines where git can't start. The packaged .exe is
+    never a checkout, so it doesn't run git at all."""
+    global _git_repo_cached
+    if _git_repo_cached is None:
+        _git_repo_cached = _detect_git_repo()
+    return _git_repo_cached
+
+
+def _detect_git_repo() -> bool:
+    if getattr(sys, "frozen", False):
+        return False
     try:
         r = subprocess.run(
             ["git", "rev-parse", "--is-inside-work-tree"],
-            capture_output=True, cwd=paths.resource_dir(),
+            capture_output=True, cwd=paths.resource_dir(), timeout=15, **_NO_WINDOW,
         )
         return r.returncode == 0
-    except FileNotFoundError:
+    except (OSError, subprocess.SubprocessError):
         return False
 
 
 def _git_run(*args) -> "tuple[int, str]":
-    r = subprocess.run(["git", *args], capture_output=True, text=True, cwd=paths.resource_dir())
+    try:
+        r = subprocess.run(["git", *args], capture_output=True, text=True,
+                           cwd=paths.resource_dir(), **_NO_WINDOW)
+    except OSError as e:
+        return 1, f"Could not run git: {e}"
     return r.returncode, (r.stdout + r.stderr).strip()
 
 
@@ -3373,7 +3398,7 @@ def apply_update():
     if rc != 0 or "requirements.txt" in changed.splitlines():
         r = subprocess.run(
             [sys.executable, "-m", "pip", "install", "-r", "requirements.txt"],
-            capture_output=True, text=True, cwd=paths.resource_dir(),
+            capture_output=True, text=True, cwd=paths.resource_dir(), **_NO_WINDOW,
         )
         pip_out = (r.stdout + r.stderr).strip()
         if r.returncode != 0:
