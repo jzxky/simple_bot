@@ -5916,6 +5916,8 @@ function _plActiveActions(r) {
     if (canBreak) out.push(btn("breaking", "B&E", "Break & Enter"));
   }
   out.push(btn("transfer", "$", "Transfer money"));
+  out.push(`<button type="button" class="pl-act-mini" title="Send message"
+       onclick="event.stopPropagation(); plMessage(${escJsStr(r.name)})">Msg</button>`);
   return out.join("");
 }
 
@@ -6034,7 +6036,7 @@ function plOpenActMenu(ev, username, groupKey) {
     if (canHack)  actions.push(["hack", "Hack"]);
     if (canBreak) actions.push(["breaking", "Break & Enter"]);
   }
-  actions.push(["transfer", "Transfer Money"]);
+  actions.push(["transfer", "Transfer Money"], ["message", "Send Message"]);
 
   const p       = _plOccByName()[username.toLowerCase()];
   const nameCol = p ? _careerColor(p.occupation) : _CAREER_COLORS["Other"];
@@ -6077,7 +6079,14 @@ document.addEventListener("click", e => {
   if (_actMenuEl && !_actMenuEl.contains(e.target)) plCloseActMenu();
 });
 
+// Opens the Comms "New Message" box addressed to this player.
+function plMessage(username) {
+  plCloseActMenu();
+  commsShowCompose(username);
+}
+
 function plDoInteract(crime, username) {
+  if (crime === "message") { plMessage(username); return; }
   if (!_actMenuEl) return;
   let amount = 0;
   if (crime === "transfer") {
@@ -7425,13 +7434,21 @@ function commsSendReply() {
   }).catch(() => {});
 }
 
-function commsShowCompose() {
-  document.getElementById("comms-compose-overlay").style.display = "flex";
-  document.getElementById("comms-compose-to").value = "";
+function commsShowCompose(to) {
+  const ov = document.getElementById("comms-compose-overlay");
+  // Lift the overlay to <body> so it also opens from other sections (Players
+  // > Active) while the Comms tab is hidden.
+  if (ov.parentElement !== document.body) document.body.appendChild(ov);
+  ov.style.display = "flex";
+  document.getElementById("comms-compose-to").value = typeof to === "string" ? to : "";
   document.getElementById("comms-compose-subject").value = "";
   document.getElementById("comms-compose-body").value = "";
   document.getElementById("comms-compose-to-status").textContent = "";
   document.getElementById("comms-compose-send-btn").disabled = true;
+  if (typeof to === "string" && to) {
+    commsValidatePlayer();
+    document.getElementById("comms-compose-subject").focus();
+  }
 }
 
 function commsHideCompose() {
