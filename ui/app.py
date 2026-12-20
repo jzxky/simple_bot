@@ -2978,9 +2978,11 @@ def api_war_clear_events():
 def api_players():
     import player_db as _db
     import sync_client
+    import case_targets
     return jsonify({
         "players": _db.get_all_players(),
         "groups": _db.get_groups(),
+        "relations": case_targets.relations_map(),
         "hub_managed": sync_client.hub_managed(),
         "last_updated": _db.get_last_updated(),
         "active_count": _db.get_active_count(),

@@ -76,6 +76,39 @@ def relation(name: str) -> "str | None":
     return None
 
 
+def relations_map() -> dict:
+    """{lowercase name: 'friendly' | 'opps'} for every player with a relation,
+    worked out the same way as relation() but in one pass (war lists win over
+    group types)."""
+    out = {}
+    try:
+        import player_db
+        con = player_db._conn()
+        try:
+            rows = con.execute(
+                "SELECT p.username, g.type FROM players p JOIN groups g ON g.name = p.group_name "
+                "WHERE g.type IN ('friendly', 'enemy')"
+            ).fetchall()
+        finally:
+            con.close()
+        for username, gtype in rows:
+            out[(username or "").lower()] = "friendly" if gtype == "friendly" else "opps"
+    except Exception as e:
+        log.warning("case_targets: player groups unreadable: %s", e)
+    try:
+        import war_mode
+        for side, n in war_mode.all_names():
+            if not n:
+                continue
+            if side == "friendlies":
+                out[n.lower()] = "friendly"
+            elif side == "opps":
+                out[n.lower()] = "opps"
+    except Exception as e:
+        log.warning("case_targets: war lists unreadable: %s", e)
+    return out
+
+
 def allowed(name: str, mode) -> bool:
     mode = normalize(mode)
     if mode == "all":
