@@ -99,37 +99,39 @@ def _selected() -> dict:
                 return e.get("label") or v
         return str(v)
 
-    if not earns.get("enabled", True):
-        earn = "Off"
-    elif planner.get("enabled"):
-        d = earn_name(planner.get("default_earn"))
-        earn = "Planner" + (f" (default {d})" if d else "")
+    def part(on, name, alt=()):
+        # alt: (kind, name) pairs, e.g. ("Away", "Pickpocket"), shown as tags.
+        return {"on": bool(on), "name": name if on else "Off", "alt": [list(x) for x in alt if on and x[1]]}
+
+    if planner.get("enabled"):
+        earn = part(earns.get("enabled", True), "Earn planner",
+                    [("Default", earn_name(planner.get("default_earn")))])
     else:
-        earn = earn_name(earns.get("earn_type")) or "None"
-        if (earns.get("earn_mode") or "auto") == "manual":
-            earn += " (Manual)"
+        manual = (earns.get("earn_mode") or "auto") == "manual"
+        earn = part(earns.get("enabled", True), earn_name(earns.get("earn_type")) or "None",
+                    [("Mode", "Manual" if manual else "")])
 
     aggs = c.get("aggravated_crimes") or {}
     home = (aggs.get("primary") or {}).get("crime") or ""
     away = (aggs.get("away_crime") or {}).get("crime") or ""
-    if not aggs.get("enabled", True):
-        agg, agg_away = "Off", ""
-    else:
-        agg = _label(ps.AGG_CRIMES, home) or "None"
-        agg_away = _label(ps.AWAY_CRIMES, away) if home == "hack" and away else ""
+    agg_alt = []
+    if home == "hack" and away:
+        kind = "Away + no targets" if aggs.get("fallback_to_away") else "Away"
+        agg_alt.append((kind, _label(ps.AWAY_CRIMES, away)))
+    agg = part(aggs.get("enabled", True), _label(ps.AGG_CRIMES, home) or "None", agg_alt)
 
     act = c.get("action") or {}
     atype, sub = act.get("type") or "", act.get("sub_option") or ""
-    if not act.get("enabled", True):
-        action = "Off"
-    else:
-        action = _label(ps.ACTIONS, atype) or "None"
-        sub_label = _label(ps.ACTION_SUBS.get(atype, []), sub) if sub else ""
-        if sub_label:
-            action += f" ({sub_label})"
+    name = _label(ps.ACTIONS, atype) or "None"
+    sub_label = _label(ps.ACTION_SUBS.get(atype, []), sub) if sub else ""
+    if sub_label:
+        name += f" · {sub_label}"
     away_type = (c.get("away_action") or {}).get("type") or ""
-    away_action = _label(ps.AWAY_ACTIONS, away_type) if away_type else ""
-    return {"earn": earn, "agg": agg, "agg_away": agg_away, "action": action, "away_action": away_action}
+    fb = act.get("fallback_action") or ""
+    act_alt = [("Away", _label(ps.AWAY_ACTIONS, away_type) if away_type else ""),
+               ("Fallback", _label(ps.FALLBACK_ACTIONS, fb) if fb and atype in ps.FALLBACK_FOR else "")]
+    action = part(act.get("enabled", True), name, act_alt)
+    return {"earn": earn, "agg": agg, "action": action}
 
 
 def _dead() -> bool:
