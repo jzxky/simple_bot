@@ -45,6 +45,7 @@ def snapshot() -> dict:
         "in_jail": bool(s.in_jail), "jail_left": s.jail_release_secs if s.in_jail else None,
         "running": running, "paused": bool(running and bot.is_paused()),
         "task": s.current_task, "error": s.last_error,
+        "selected": _selected(),
     }
     details = {
         "health": s.health, "vehicle_health": s.vehicle_health, "bank": s.bank_balance,
@@ -66,6 +67,69 @@ def snapshot() -> dict:
                          for c, v in (s.lawyer_cases_by_city or {}).items()},
     }
     return {"card": card, "details": details}
+
+
+def _label(options, value) -> str:
+    for v, l in options:
+        if v == value:
+            return l
+    return str(value or "")
+
+
+def _selected() -> dict:
+    """The earn, aggravated crimes and actions picked in the bot's settings,
+    as the names its own pickers show ("Off" when that part is turned off)."""
+    try:
+        import config
+        import earn_planner
+        import panel_schema as ps
+        c = config.load()
+    except Exception:
+        return {}
+    earns, planner = c.get("earns") or {}, c.get("earn_planner") or {}
+    labels = earn_planner._catalog_labels()
+
+    def earn_name(v):
+        if not v:
+            return ""
+        if v in labels:
+            return labels[v]
+        for e in earn_planner._load_catalog():
+            if ps._earn_value(e) == v:
+                return e.get("label") or v
+        return str(v)
+
+    if not earns.get("enabled", True):
+        earn = "Off"
+    elif planner.get("enabled"):
+        d = earn_name(planner.get("default_earn"))
+        earn = "Planner" + (f" (default {d})" if d else "")
+    else:
+        earn = earn_name(earns.get("earn_type")) or "None"
+        if (earns.get("earn_mode") or "auto") == "manual":
+            earn += " (Manual)"
+
+    aggs = c.get("aggravated_crimes") or {}
+    home = (aggs.get("primary") or {}).get("crime") or ""
+    away = (aggs.get("away_crime") or {}).get("crime") or ""
+    if not aggs.get("enabled", True):
+        agg, agg_away = "Off", ""
+    else:
+        agg = _label(ps.AGG_CRIMES, home) or "None"
+        agg_away = _label(ps.AWAY_CRIMES, away) if home == "hack" and away else ""
+
+    act = c.get("action") or {}
+    atype, sub = act.get("type") or "", act.get("sub_option") or ""
+    if not act.get("enabled", True):
+        action = "Off"
+    else:
+        action = _label(ps.ACTIONS, atype) or "None"
+        sub_label = _label(ps.ACTION_SUBS.get(atype, []), sub) if sub else ""
+        if sub_label:
+            action += f" ({sub_label})"
+    away_type = (c.get("away_action") or {}).get("type") or ""
+    away_action = _label(ps.AWAY_ACTIONS, away_type) if away_type else ""
+    return {"earn": earn, "agg": agg, "agg_away": agg_away, "action": action, "away_action": away_action}
 
 
 def _dead() -> bool:
