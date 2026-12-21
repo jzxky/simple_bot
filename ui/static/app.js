@@ -4103,9 +4103,9 @@ function _serializePriorityTable(tbodyId) {
 const DS_ITEMS = ["Pseudoephedrine", "Epipen", "Medipack"];
 
 const WS_ITEMS = [
-  "Baseball Bat","Pistol","Hand Grenade","Assault Rifle","Katana","Shotgun",
-  "Lightsaber","Sniper Rifle","FlameThrower","Omega Death Laser","Plasma Rifle",
-  "Rail Gun","Protection Vest","Kevlar Bullet Proof Vest","Riot Shield"
+  "Baseball Bat","Colt .45 Revolver","Pistol","Hand Grenade","Assault Rifle","Shotgun",
+  "Sniper Rifle","Omega Death Laser","Plasma Rifle","RPG",
+  "Protection Vest","Kevlar Bullet Proof Vest","Riot Shield"
 ];
 
 const BIONIC_ITEMS = ["arms","legs","eyes","brain","heart"];
