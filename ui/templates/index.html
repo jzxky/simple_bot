@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="/static/style.css?v={{ app_version }}">
 <link rel="stylesheet" href="/static/datatable.css?v={{ app_version }}">
 <link rel="stylesheet" href="/static/actions.css?v={{ app_version }}">
+<link rel="stylesheet" href="/static/bank.css?v={{ app_version }}">
 <link rel="stylesheet" href="/static/theme.css?v={{ app_version }}">
 <script>try{var t=localStorage.getItem('ob-theme');if(t&&t!=='refined')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
 </head>
@@ -981,7 +982,12 @@
         </div>
 
         <div id="income-banking" class="tab-panel">
-          <div class="settings-groups">
+          <div class="bank-subtabs">
+            <button type="button" class="tab-btn active" data-bank-sub="settings" onclick="bankSubTab('settings')">Settings</button>
+            <button type="button" class="tab-btn" data-bank-sub="history" onclick="bankSubTab('history')">History</button>
+            <button type="button" class="tab-btn" data-bank-sub="work" id="bank-sub-work-btn" onclick="bankSubTab('work')" hidden>Bank Work</button>
+          </div>
+          <div class="settings-groups" id="bank-sub-settings">
             <div class="settings-group" style="grid-column: 1 / -1">
               <h3>Transfer Money</h3>
               <div class="tx-row">
@@ -1084,6 +1090,112 @@
                 </tr>
                 {% endfor %}
               </table>
+            </div>
+          </div>
+
+          <!-- Banking > History: the bank statement saved in bank.db -->
+          <div id="bank-sub-history" class="bank-panel" hidden>
+            <div class="bank-bar">
+              <select id="bank-char" onchange="bankCharChange()" title="Character"></select>
+              <div class="bank-chips" id="bank-range">
+                <button type="button" class="bank-chip" data-range="24h">24h</button>
+                <button type="button" class="bank-chip on" data-range="7d">7d</button>
+                <button type="button" class="bank-chip" data-range="30d">30d</button>
+                <button type="button" class="bank-chip" data-range="all">All</button>
+              </div>
+              <span style="flex:1"></span>
+              <button type="button" class="btn-secondary" onclick="bankExport()">Export CSV</button>
+              <button type="button" class="action-btn" id="bank-sync-btn" onclick="bankSync()">Sync now</button>
+            </div>
+            <div id="bank-sync-note" class="bank-note"></div>
+            <div id="bank-empty" class="placeholder" hidden>No bank history saved yet. Start the bot (or press Sync now while it runs) and it will save the statement from bank.asp.</div>
+            <div id="bank-history-body">
+              <div class="bank-tiles" id="bank-tiles"></div>
+              <div class="bank-card">
+                <div class="bank-card-head"><h3>Balance</h3><span class="bank-muted" id="bank-chart-range"></span></div>
+                <div id="bank-chart" class="bank-chart"></div>
+              </div>
+              <div class="bank-grid">
+                <div class="bank-card">
+                  <div class="bank-card-head"><h3>By type</h3></div>
+                  <table class="bank-table" id="bank-kinds"></table>
+                </div>
+                <div class="bank-card">
+                  <div class="bank-card-head"><h3>Transfers by person</h3></div>
+                  <table class="bank-table" id="bank-people"></table>
+                </div>
+              </div>
+              <div class="bank-card">
+                <div class="bank-card-head"><h3>Statement</h3></div>
+                <div class="bank-chips" id="bank-quick" style="margin-bottom:8px">
+                  <button type="button" class="bank-chip" data-kind="deposit">Deposits</button>
+                  <button type="button" class="bank-chip" data-kind="withdrawal">Withdrawals</button>
+                  <button type="button" class="bank-chip" data-kind="transfer_in">Received</button>
+                  <button type="button" class="bank-chip" data-kind="transfer_out">Sent</button>
+                  <button type="button" class="bank-chip" data-kind="invest_start,invest_matured">Investments</button>
+                  <button type="button" class="bank-chip" data-kind="hacked">Hacks</button>
+                </div>
+                <div id="bank-dt"></div>
+              </div>
+            </div>
+            <div class="settings-group bank-settings">
+              <h3>History settings</h3>
+              <label class="inline-toggle setting-row">
+                Save bank history
+                <label class="toggle-label">
+                  <input type="checkbox" id="banking_history_enabled"
+                    {% if config.get('banking', {}).get('history_enabled', True) %}checked{% endif %} onchange="autoSave()">
+                  <span class="toggle"></span>
+                </label>
+              </label>
+              <div class="setting-row">
+                <label for="banking_history_sync_hours">Load the statement at least every (hours)</label>
+                <input type="number" id="banking_history_sync_hours" class="input-narrow" min="1" max="72"
+                  value="{{ config.get('banking', {}).get('history_sync_hours', 12) }}" oninput="markNumDirty(this)">
+              </div>
+              <p class="setting-note">The game's statement only goes back about 4 days, so the bot saves it to bank.db on this computer. Deposits, investments and withdrawals already load it; the sync only runs when nothing else has. The Account hacked notification is in Settings › Notifications.</p>
+            </div>
+          </div>
+
+          <!-- Banking > Bank Work: bankwork.asp snapshots (bank staff) -->
+          <div id="bank-sub-work" class="bank-panel" hidden>
+            <div class="bank-bar">
+              <span class="bank-muted" id="bank-work-note"></span>
+              <span style="flex:1"></span>
+              <button type="button" class="action-btn" id="bank-work-btn" onclick="bankWorkRefresh()">Snapshot now</button>
+            </div>
+            <div id="bank-work-empty" class="placeholder" hidden>No Bank Work snapshot yet. While the character works at the bank in their home city, the bot reads Review Loans and Review Accounts on bankwork.asp.</div>
+            <div id="bank-work-body">
+              <div class="bank-tiles" id="bank-work-tiles"></div>
+              <div class="bank-card" id="bank-work-pending" hidden>
+                <div class="bank-card-head"><h3>Loans waiting for approval</h3></div>
+                <div id="bank-work-pending-text" class="bank-muted"></div>
+              </div>
+              <div class="bank-card">
+                <div class="bank-card-head"><h3>Bank holdings</h3></div>
+                <div id="bank-work-chart" class="bank-chart"></div>
+              </div>
+              <div class="bank-card">
+                <div class="bank-card-head"><h3>Accounts</h3><span class="bank-muted" id="bank-work-acc-note"></span></div>
+                <div style="overflow-x:auto"><table class="bank-table bank-acc" id="bank-work-accounts"></table></div>
+              </div>
+            </div>
+            <div class="settings-group bank-settings">
+              <h3>Bank Work settings</h3>
+              <label class="inline-toggle setting-row">
+                Snapshot bank accounts
+                <label class="toggle-label">
+                  <input type="checkbox" id="banking_bankwork_enabled"
+                    {% if config.get('banking', {}).get('bankwork_enabled', True) %}checked{% endif %} onchange="autoSave()">
+                  <span class="toggle"></span>
+                </label>
+              </label>
+              <div class="setting-row">
+                <label for="banking_bankwork_hours">Every (hours)</label>
+                <input type="number" id="banking_bankwork_hours" class="input-narrow" min="1" max="72"
+                  value="{{ config.get('banking', {}).get('bankwork_hours', 6) }}" oninput="markNumDirty(this)">
+              </div>
+              <p class="setting-note">Only for Bank Tellers, Loan Officers and Bank Managers in their home city. Read-only: the bot never submits anything on bankwork.asp. Transactions opens a client's DETAILS page (their last 10 transactions) and keeps them.</p>
             </div>
           </div>
         </div>
@@ -3054,6 +3166,7 @@
 <script src="/static/app.js?v={{ app_version }}"></script>
 <script>window.ACTION_CATEGORY_LABELS = {{ action_category_labels | tojson }};</script>
 <script src="/static/actions.js?v={{ app_version }}"></script>
+<script src="/static/bank.js?v={{ app_version }}"></script>
 {% if config.get('war_mode', {}).get('enabled', False) and config.get('war_mode', {}).get('mode', 'local') == 'local' %}
 <script src="/static/war.js?v={{ app_version }}"></script>
 {% endif %}

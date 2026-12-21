@@ -659,6 +659,10 @@ function _buildPayload() {
     banking_invest_amount: (document.getElementById("banking_invest_amount")||{value:0}).value,
     banking_auto_weed: (document.getElementById("banking_auto_weed")||{checked:false}).checked,
     banking_weed_queue_threshold: (document.getElementById("banking_weed_queue_threshold")||{value:5}).value,
+    banking_history_enabled: (document.getElementById("banking_history_enabled")||{checked:true}).checked,
+    banking_history_sync_hours: parseInt(document.getElementById("banking_history_sync_hours")?.value) || 12,
+    banking_bankwork_enabled: (document.getElementById("banking_bankwork_enabled")||{checked:true}).checked,
+    banking_bankwork_hours: parseInt(document.getElementById("banking_bankwork_hours")?.value) || 6,
     travel_ignore_closed:        (document.getElementById("travel_ignore_closed")||{checked:false}).checked,
     travel_halt_all:             (document.getElementById("travel_halt_all")||{checked:false}).checked,
     bm_check_enabled:      (document.getElementById("bm_check_enabled")||{checked:true}).checked,
@@ -3134,6 +3138,7 @@ function pollStatus() {
       // Activity Log database / Bot History tables refresh in place when
       // the action log changes (actions.js decides when it's safe to).
       if (window.ahOnActionsRev) window.ahOnActionsRev(d.actions_rev);
+      if (window.bankOnRev) window.bankOnRev(d.bank_rev);
       const drugLogBox = document.getElementById("drug-log-box");
       if (drugLogBox && d.drug_log) {
         drugLogBox.innerHTML = [...d.drug_log].reverse()

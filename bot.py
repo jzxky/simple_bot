@@ -66,6 +66,7 @@ from tasks.illness import IllnessTask
 from tasks.gym import GymTask
 from tasks.casino import CasinoTask
 from tasks.banking import BankingInvestTask
+from tasks.bank_history import BankHistoryTask, BankWorkTask
 from tasks.smart_travel_task import SmartTravelTask
 
 
@@ -455,6 +456,8 @@ def _build_scheduler(c: dict, old_sched: Scheduler = None, state: GameState = No
     sched.add(GymTask())
     sched.add(CasinoTask())
     sched.add(BankingInvestTask())
+    sched.add(BankHistoryTask())
+    sched.add(BankWorkTask())
     sched.add(BusinessCollectTask())
     sched.add(AggListPollTask())
     sched.add(SmartTravelTask())

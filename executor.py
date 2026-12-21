@@ -4685,6 +4685,60 @@ def handle_jail_consume(action: Action, state: GameState):
         state.add_log(f"Jail consume {name}: submitted.")
 
 
+def _capture_bank_statement(state: GameState, html: str):
+    """Save new bank.asp statement rows to the bank history (bank.db)."""
+    try:
+        import bank_history
+        n = bank_history.capture_statement(state, html, _u("/income/bank.asp"))
+        if n:
+            _dbg(state, f"Bank history: saved {n} new statement row(s).")
+    except Exception:
+        pass
+
+
+def handle_bank_history_sync(action: Action, state: GameState):
+    """Load bank.asp so its statement is saved (parse_state does the saving)."""
+    import bank_history
+    bank_history.clear_sync_request()
+    _nav(_u("/income/bank.asp"), state)
+    if not bank_history.parse_statement(state.page_html or ""):
+        state.add_log("Bank history: couldn't read the bank statement on bank.asp.")
+        return
+    summ = bank_history.summary({"character": state.own_name, "range": "all"})
+    state.add_log(f"Bank history: synced ({summ.get('rows_saved', 0):,} rows saved).")
+
+
+def handle_bankwork_snapshot(action: Action, state: GameState):
+    """Snapshot bankwork.asp's Review Loans and Review Accounts (bank staff)."""
+    import bank_history
+    bank_history.clear_bankwork_request()
+    _nav(_u("/income/bankwork.asp?display=loans"), state)
+    if not bank_history.parse_loans(state.page_html or ""):
+        bank_history.mark_bankwork_unavailable(state.own_name)
+        state.add_log("Bank work: bankwork.asp isn't open to this character here; trying again in 24h.")
+        return
+    _nav(_u("/income/bankwork.asp?display=accounts"), state)
+    accounts = bank_history.parse_accounts(state.page_html or "")
+    if accounts is None:
+        state.add_log("Bank work: couldn't read Review Accounts.")
+        return
+    state.add_log(f"Bank work: snapshot saved ({len(accounts)} accounts).")
+
+
+def handle_bank_client_details(action: Action, state: GameState):
+    """Save one client's last 10 transactions from bankwork.asp's DETAILS page."""
+    import bank_history
+    did = str(action.params.get("details_id", ""))
+    if not did.isdigit():
+        return
+    _nav(_u(f"/income/bankwork.asp?display=details&id={did}"), state)
+    parsed = bank_history.parse_client_details(state.page_html or "")
+    if not parsed:
+        state.add_log(f"Bank work: couldn't read account details {did}.")
+        return
+    state.add_log(f"Bank work: saved {parsed['holder']}'s last {len(parsed['rows'])} transactions.")
+
+
 def handle_deposit(action: Action, state: GameState):
     min_cash = int(action.params.get("min_cash_on_hand", 0))
     amount = (state.clean_money or 0) - min_cash
@@ -4730,7 +4784,9 @@ def handle_bank_invest(action: Action, state: GameState):
     page.goto(BANK_URL, wait_until="domcontentloaded", timeout=15000)
     # Refresh so the closing balance reflects any just-matured investment or deposit.
     page.reload(wait_until="domcontentloaded", timeout=15000)
-    soup = BeautifulSoup(page.content(), "html.parser")
+    _bank_html = page.content()
+    _capture_bank_statement(state, _bank_html)
+    soup = BeautifulSoup(_bank_html, "html.parser")
     closing_bal = 0
     for span in soup.find_all("span"):
         strong = span.find("strong")
@@ -5193,7 +5249,9 @@ def handle_withdraw(action: Action, state: GameState):
     page = browser.page()
 
     page.goto(BANK_URL, wait_until="domcontentloaded", timeout=15000)
-    soup = BeautifulSoup(page.content(), "html.parser")
+    _bank_html = page.content()
+    _capture_bank_statement(state, _bank_html)
+    soup = BeautifulSoup(_bank_html, "html.parser")
     closing_bal = 0
     for span in soup.find_all("span"):
         strong = span.find("strong")
@@ -9925,6 +9983,9 @@ HANDLERS = {
     "do_gym": handle_gym,
     "play_casino": handle_casino,
     "do_bank_invest": handle_bank_invest,
+    "bank_history_sync": handle_bank_history_sync,
+    "bankwork_snapshot": handle_bankwork_snapshot,
+    "bank_client_details": handle_bank_client_details,
     "check_vehicle": handle_check_vehicle,
     "repair_vehicle": handle_repair_vehicle,
     "travel": handle_travel,

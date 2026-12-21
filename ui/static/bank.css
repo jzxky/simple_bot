@@ -1,0 +1,70 @@
+/* Income > Banking > History / Bank Work (bank.js) */
+#income-banking .bank-subtabs { display: flex; gap: 6px; margin-bottom: 10px; }
+#income-banking .bank-subtabs .tab-btn[hidden] { display: none; }
+#income-banking .bank-panel[hidden], #income-banking [hidden] { display: none !important; }
+.bank-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.bank-bar select { width: auto; min-width: 120px; }
+.bank-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.bank-chip { background: var(--surface2); color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 4px 12px; font-size: 12px; font-weight: 600; cursor: pointer; width: auto; }
+.bank-chip:hover { color: var(--text); border-color: var(--accent); }
+.bank-chip.on { background: rgba(200,168,75,.15); color: var(--accent); border-color: var(--accent); }
+.bank-note { font-size: 12px; color: var(--muted); margin: 2px 0 12px; line-height: 1.5; }
+.bank-muted { color: var(--muted); font-size: 12px; font-weight: 400; }
+.bank-warn { color: var(--red); }
+.bank-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.bank-tile { background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; }
+.bank-tile-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.bank-tile-value { font-size: 18px; font-weight: 700; color: var(--text); margin-top: 2px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bank-tile-note { font-size: 11px; color: var(--muted); margin-top: 2px; }
+.bank-tile.in .bank-tile-value { color: var(--success); }
+.bank-tile.out .bank-tile-value { color: var(--red); }
+.bank-card { background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; margin-bottom: 12px; min-width: 0; }
+.bank-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.bank-card-head h3 { margin: 0; font-size: 14px; }
+.bank-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.bank-grid .bank-card { margin-bottom: 12px; max-height: 360px; overflow: auto; }
+@media (max-width: 760px) { .bank-grid { grid-template-columns: 1fr; gap: 0; } }
+.bank-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.bank-table th { text-align: left; font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; padding: 4px 6px; border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--surface2); }
+.bank-table td { padding: 5px 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.bank-table tr:last-child td { border-bottom: 0; }
+.bank-table .num, .bank-table th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bank-click { cursor: pointer; }
+.bank-click:hover td { background: rgba(200,168,75,.08); }
+#income-banking .in { color: var(--success); }
+#income-banking .out { color: var(--red); }
+.bank-tag { font-size: 11px; border: 1px solid var(--border); border-radius: 999px; padding: 1px 7px; color: var(--muted); }
+.bank-closed td { color: var(--muted); }
+.bank-sm { font-size: 12px; padding: 3px 9px; width: auto; }
+.bank-client-row > td { background: var(--surface); }
+.bank-client { padding: 4px 0 6px; }
+.bank-chart { position: relative; }
+.bank-chart svg { display: block; overflow: visible; }
+.bank-line { fill: none; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.bank-dot, .bank-hover-dot { fill: var(--accent); stroke: var(--surface2); stroke-width: 2; }
+.bank-grid-line { stroke: var(--border); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.bank-cross { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+.bank-axis { fill: var(--muted); font-size: 11px; }
+.bank-tip { position: absolute; top: 4px; transform: translateX(-50%); background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; font-size: 12px; pointer-events: none; white-space: nowrap; color: var(--text); box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+.bank-settings { margin-top: 6px; background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; }
+.bank-settings .setting-row { margin-bottom: 8px; }
+#bank-dt .num { text-align: right; }
+@media (max-width: 600px) {
+  .bank-tiles { grid-template-columns: 1fr 1fr; gap: 6px; }
+  .bank-tile { padding: 8px 10px; }
+  .bank-tile-value { font-size: 15px; }
+  .bank-table { font-size: 12px; }
+  .bank-table td, .bank-table th { padding: 4px 4px; }
+  .bank-card-head { flex-wrap: wrap; }
+}
+@media (max-width: 600px) { .bank-acc .bank-sm { padding: 3px 6px; font-size: 11px; } }
+.bank-holder { cursor: pointer; text-decoration: underline dotted var(--muted); text-underline-offset: 3px; }
+.bank-holder .bank-muted { text-decoration: none; }
+@media (max-width: 600px) { .bank-acc .bank-btn-cell { display: none; } }
+.bank-client { max-width: 100%; }
+.bank-client .bank-table { table-layout: fixed; overflow-wrap: anywhere; }
+.bank-client .bank-table .num { white-space: normal; }
+@media (max-width: 600px) {
+  .bank-client .bank-table td:nth-child(4), .bank-client .bank-table th:nth-child(4) { display: none; }
+  .bank-client .bank-table td:first-child, .bank-client .bank-table th:first-child { width: 34%; }
+}

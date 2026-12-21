@@ -55,6 +55,7 @@ NOTIFICATION_EVENTS = [
     ("no_available_earns",  "No available earns (earn planner)"),
     ("earn_crime_blocked",  "Earns blocked by high city crime"),
     ("discord_change",      "Changed from Discord"),
+    ("bank_hacked",         "Bank account hacked"),
 ]
 
 # Settings layout for the notification toggles: a stores grid plus folding
@@ -63,7 +64,7 @@ NOTIFICATION_STORES = [("Bionics", "bionics"), ("Weapons", "weapon_store"), ("Dr
 NOTIFICATION_STORE_KINDS = [("In stock", "in_stock"), ("Bought", "purchased"), ("Restock", "restock")]
 NOTIFICATION_GROUPS = [
     ("Career",         ["promotion_success", "auto_promo", "promo_forum_post"]),
-    ("Account & jail", ["session_expired", "jailed", "warrants_outstanding", "mhs_protected", "protection_dropped", "lawyer_quit", "discord_change"]),
+    ("Account & jail", ["session_expired", "jailed", "warrants_outstanding", "mhs_protected", "protection_dropped", "lawyer_quit", "discord_change", "bank_hacked"]),
     ("Crimes & earns", ["targets_exhausted", "agg_not_available", "agg_missing_item", "dog_trains_unavailable", "no_available_earns", "earn_crime_blocked"]),
 ]
 
@@ -804,6 +805,14 @@ def _apply_payload(c: dict, data: dict) -> dict:
     c["banking"]["invest_amount"] = min(int(raw_amt or 0), 1500000)
     c["banking"]["auto_weed"] = data.get("banking_auto_weed", False)
     c["banking"]["weed_queue_threshold"] = int(data.get("banking_weed_queue_threshold", 5) or 5)
+    for _key, _cast, _min in (("history_enabled", bool, None), ("history_sync_hours", int, 1),
+                              ("bankwork_enabled", bool, None), ("bankwork_hours", int, 1)):
+        if f"banking_{_key}" in data:
+            try:
+                _v = _cast(data[f"banking_{_key}"])
+            except (TypeError, ValueError):
+                continue
+            c["banking"][_key] = max(_min, _v) if _min else _v
 
     c.setdefault("notifications", {})
     for slug, _ in NOTIFICATION_EVENTS:
@@ -1557,6 +1566,7 @@ def status():
         "event_consumables": s.event_consumables,
         "settings_rev": __import__("settings_rev").get(),
         "actions_rev": action_log.revision(),
+        "bank_rev": __import__("bank_history").revision(),
         "remote": _remote_status_payload(),
         "last_gym_use": _get_last_gym_use(),
         "casino_release_at": _get_casino_release_at(),
@@ -3123,6 +3133,106 @@ def api_case_work_check_target():
     settings would act on them."""
     import case_targets
     return jsonify(case_targets.explain(request.args.get("name", ""), cfg.load()))
+
+
+# ── Bank history (Income > Banking > History / Bank Work) ────────────────────
+
+def _bank_character() -> str:
+    """?character=, else the logged-in character, else the newest one saved."""
+    import bank_history
+    ch_ = (request.args.get("character") or "").strip()
+    if ch_:
+        return ch_
+    if bot.state and bot.state.own_name:
+        return bot.state.own_name
+    chars = bank_history.characters()
+    return chars[0]["character"] if chars else ""
+
+
+def _bank_filters() -> dict:
+    f = {k: request.args.get(k, "") for k in ("range", "since", "until")}
+    f["character"] = _bank_character()
+    return f
+
+
+@app.route("/api/bank/characters")
+def api_bank_characters():
+    import bank_history
+    return jsonify({"characters": bank_history.characters(), "current": _bank_character(),
+                    "staff": bool(bot.state and bank_history.is_bank_staff(bot.state)),
+                    "running": bot.is_running()})
+
+
+@app.route("/api/bank/summary")
+def api_bank_summary():
+    import bank_history
+    data = bank_history.summary(_bank_filters())
+    data["running"] = bot.is_running()
+    data["kind_labels"] = bank_history.KIND_LABELS
+    return jsonify(data)
+
+
+@app.route("/api/bank/table")
+def api_bank_table():
+    import bank_history
+    return jsonify(bank_history.table(_bank_filters(), request.args))
+
+
+@app.route("/api/bank/export.csv")
+def api_bank_export():
+    import csv
+    import io
+    import bank_history
+    f = _bank_filters()
+    buf = io.StringIO()
+    cols = ["server_time", "kind", "text", "counterparty", "amount", "balance", "bank", "account"]
+    w = csv.DictWriter(buf, fieldnames=cols)
+    w.writeheader()
+    for r in bank_history.export_rows(f):
+        w.writerow(r)
+    from flask import Response
+    name = re.sub(r"[^A-Za-z0-9_-]", "_", f["character"] or "bank") + "_bank_history.csv"
+    return Response(buf.getvalue(), mimetype="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@app.route("/api/bank/sync", methods=["POST"])
+def api_bank_sync():
+    import bank_history
+    bank_history.request_sync()
+    return jsonify({"ok": True, "running": bot.is_running()})
+
+
+@app.route("/api/bank/work")
+def api_bank_work():
+    import bank_history
+    data = bank_history.bankwork(_bank_character())
+    data["running"] = bot.is_running()
+    data["staff"] = bool(bot.state and bank_history.is_bank_staff(bot.state))
+    return jsonify(data)
+
+
+@app.route("/api/bank/work/refresh", methods=["POST"])
+def api_bank_work_refresh():
+    import bank_history
+    bank_history.request_bankwork()
+    return jsonify({"ok": True, "running": bot.is_running()})
+
+
+@app.route("/api/bank/work/details", methods=["POST"])
+def api_bank_work_details():
+    import bank_history
+    did = str((request.get_json(silent=True) or {}).get("id", ""))
+    if not did.isdigit():
+        return jsonify({"ok": False, "error": "bad id"}), 400
+    bank_history.request_details(did)
+    return jsonify({"ok": True, "running": bot.is_running()})
+
+
+@app.route("/api/bank/work/client")
+def api_bank_work_client():
+    import bank_history
+    return jsonify({"rows": bank_history.client_tx(_bank_character(), request.args.get("holder", ""))})
 
 
 @app.route("/api/lawyer/clients")

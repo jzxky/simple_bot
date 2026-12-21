@@ -471,6 +471,17 @@ def parse_state(html: str, url: str, existing: GameState) -> GameState:
                     pass
                 break
 
+    # Bank history: save new statement rows / bank work snapshots to bank.db.
+    if "/income/bank.asp" in url or "/income/bankwork.asp" in url:
+        try:
+            import bank_history
+            if "/income/bank.asp" in url:
+                bank_history.capture_statement(s, html, url)
+            else:
+                bank_history.capture_bankwork(s, html, url)
+        except Exception:
+            pass
+
     # Online/local players — two whosonlinecell divs: class contains "global" or "local"
     def _parse_woc(div) -> set:
         names = set()

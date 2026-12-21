@@ -159,6 +159,10 @@ DEFAULT_CONFIG = {
         "auto_weed": False,
         "weed_queue_threshold": 5,
         "launder_queue_size": 0,
+        "history_enabled": True,      # save bank.asp statement rows to bank.db
+        "history_sync_hours": 12,     # load bank.asp at least this often (statement keeps ~4 days)
+        "bankwork_enabled": True,     # bank staff: snapshot bankwork.asp accounts
+        "bankwork_hours": 6,
     },
     "travel": {
         "ignore_closed": False,            # travel to cities in lockdown (Closed) anyway
@@ -364,6 +368,7 @@ DEFAULT_CONFIG = {
         "no_available_earns":  True,
         "earn_crime_blocked":  True,
         "discord_change":      True,
+        "bank_hacked":         False,
     }
 }
 
