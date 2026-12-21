@@ -2898,23 +2898,18 @@
         <!-- Active players tab -->
         <div id="pl-tab-active" class="tab-panel">
           <div class="pl-active-toolbar">
-            <span class="pl-active-hint">Click a name for interaction options. Lists update automatically.</span>
-            <div id="pl-active-legend" class="pl-active-legend"></div>
+            <div class="pl-seg" id="pl-active-where" role="group" aria-label="Which players">
+              <button type="button" data-where="local" onclick="plSetActiveWhere('local')">Local <i id="pl-active-n-local"></i></button>
+              <button type="button" data-where="all" class="on" onclick="plSetActiveWhere('all')">All <i id="pl-active-n-all"></i></button>
+            </div>
+            <div class="pl-seg" id="pl-active-view" role="group" aria-label="Layout">
+              <button type="button" data-view="grouped" onclick="plSetActiveView('grouped')">Grouped</button>
+              <button type="button" data-view="all" class="on" onclick="plSetActiveView('all')">All</button>
+            </div>
+            <input type="search" id="pl-active-search" class="pl-active-search" placeholder="Search name…"
+              oninput="plRenderActive()" autocomplete="off">
           </div>
-          <div class="pl-career-tabs" id="pl-career-tabs">
-            <button class="pl-career-tab active" onclick="plFilterCareer('All')">All</button>
-            <button class="pl-career-tab" onclick="plFilterCareer('Gangster')">Gangster</button>
-            <button class="pl-career-tab" onclick="plFilterCareer('Police')">Police</button>
-            <button class="pl-career-tab" onclick="plFilterCareer('Law')">Law</button>
-            <button class="pl-career-tab" onclick="plFilterCareer('Customs')">Customs</button>
-            <button class="pl-career-tab" onclick="plFilterCareer('Hospital')">Hospital</button>
-            <button class="pl-career-tab" onclick="plFilterCareer('Engineering')">Engineering</button>
-            <button class="pl-career-tab" onclick="plFilterCareer('Fire')">Fire</button>
-            <button class="pl-career-tab" onclick="plFilterCareer('Bank')">Bank</button>
-            <button class="pl-career-tab" onclick="plFilterCareer('Funeral')">Funeral</button>
-            <button class="pl-career-tab" onclick="plFilterCareer('Mayor')">Mayor</button>
-            <button class="pl-career-tab" onclick="plFilterCareer('Unemployed')">Unemployed</button>
-          </div>
+          <div class="pl-career-tabs" id="pl-career-tabs"></div>
           <div id="pl-active-content"></div>
         </div>
 
