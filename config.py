@@ -253,7 +253,9 @@ DEFAULT_CONFIG = {
         "use_time_window": False,
         "window_start": "00:00",
         "window_end": "23:59",
-        "auto_restock": False
+        "auto_restock": False,
+        "share_restocks_hub": True,   # send stock increases to the hub's Restocks page
+        "use_hub_restocks": False     # set the window from the restock a hub user picked
     },
     "weapon_store": {
         "enabled": False,
@@ -264,7 +266,9 @@ DEFAULT_CONFIG = {
         "use_time_window": False,
         "window_start": "00:00",
         "window_end": "23:59",
-        "auto_restock": False
+        "auto_restock": False,
+        "share_restocks_hub": True,   # send stock increases to the hub's Restocks page
+        "use_hub_restocks": False     # set the window from the restock a hub user picked
     },
     "drug_store": {
         "enabled": False,

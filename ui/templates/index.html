@@ -1580,6 +1580,18 @@
                 <span class="toggle"></span>
               </label>
             </label>
+            <label class="inline-toggle setting-row" title="When this bot sees stock go up, send the stock table to the Player Hub's Restocks page, where a hub user picks the real restock. No character name or money is sent.">Share restocks with hub
+              <label class="toggle-label">
+                <input type="checkbox" id="bionics_share_restocks_hub" {% if bionics_cfg.get('share_restocks_hub', True) %}checked{% endif %} onchange="autoSave()">
+                <span class="toggle"></span>
+              </label>
+            </label>
+            <label class="inline-toggle setting-row" title="Set the buy window from the restock a hub user picked on the Player Hub's Restocks page.">Use hub restock times
+              <label class="toggle-label">
+                <input type="checkbox" id="bionics_use_hub_restocks" {% if bionics_cfg.get('use_hub_restocks', False) %}checked{% endif %} onchange="autoSave()">
+                <span class="toggle"></span>
+              </label>
+            </label>
             <div class="setting-row" style="margin-top:6px">
               <span class="stat-label">Store visits</span>
               <span id="bionics-views" class="stat-value">--</span>
@@ -1665,6 +1677,18 @@
             <label class="inline-toggle setting-row">Auto-restock detection
               <label class="toggle-label">
                 <input type="checkbox" id="weapon_store_auto_restock" {% if weapon_store_cfg.get('auto_restock') %}checked{% endif %} onchange="autoSave()">
+                <span class="toggle"></span>
+              </label>
+            </label>
+            <label class="inline-toggle setting-row" title="When this bot sees stock go up, send the stock table to the Player Hub's Restocks page, where a hub user picks the real restock. No character name or money is sent.">Share restocks with hub
+              <label class="toggle-label">
+                <input type="checkbox" id="weapon_store_share_restocks_hub" {% if weapon_store_cfg.get('share_restocks_hub', True) %}checked{% endif %} onchange="autoSave()">
+                <span class="toggle"></span>
+              </label>
+            </label>
+            <label class="inline-toggle setting-row" title="Set the buy window from the restock a hub user picked on the Player Hub's Restocks page.">Use hub restock times
+              <label class="toggle-label">
+                <input type="checkbox" id="weapon_store_use_hub_restocks" {% if weapon_store_cfg.get('use_hub_restocks', False) %}checked{% endif %} onchange="autoSave()">
                 <span class="toggle"></span>
               </label>
             </label>

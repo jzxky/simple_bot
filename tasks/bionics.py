@@ -11,6 +11,7 @@ Withdraws cash before each navigation to the store.
 """
 
 import time
+import restock_hub
 import store_windows
 from tasks.base import Task, Action
 from state import GameState
@@ -51,12 +52,20 @@ class BionicsTask(Task):
         self.last_checked_ingame: "int | None" = s.get("last_checked_ingame")
         self.last_stock: dict       = s.get("last_stock", {})
         self.last_views: "tuple[int,int] | None" = None
+        # Game server time of the last check ("YYYY-MM-DD HH:MM:SS"), sent with hub restock reports.
+        self.last_checked_server: str = s.get("last_checked_server", "")
+        # The stock snapshot came from config.json, i.e. from before this run.
+        self.stock_from_disk: bool = bool(self.last_stock)
         # Signature of the window we're actively covering; persisted so a restart
         # doesn't lose it (used to auto-disable the toggle when the window passes).
         self._covered_sig: "str | None" = s.get("window_sig")
 
     def can_run(self, state: GameState) -> bool:
         import config as cfg
+        try:
+            restock_hub.apply_pending("bionics", state, load_bionics_state, save_bionics_state)
+        except Exception as e:
+            state.add_log(f"{self.label}: couldn't apply hub restock: {e}")
         if not state.logged_in or state.in_jail or state.in_hospital:
             return False
         if state.current_city.lower() != "chicago":
