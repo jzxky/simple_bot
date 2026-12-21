@@ -6062,9 +6062,8 @@ function plOpenActMenu(ev, username, groupKey, mode) {
       `<div class="pl-act-menu-top">${avatarHtml}<div class="pl-act-menu-head" style="color:${nameCol}">${escHtml(username)}</div>${relHtml}</div>` +
       `<div class="pl-act-details">${rowsHtml}</div>`;
   } else {
-    el.className = "pl-act-menu";
+    el.className = "pl-act-menu pl-act-dropdown";
     el.innerHTML =
-      `<div class="pl-act-menu-head pl-act-menu-head-sm" style="color:${nameCol}">${escHtml(username)}</div>` +
       actions.map(([kind, label]) =>
         `<button class="pl-act-btn" onclick="plDoInteract('${kind}', ${escJsStr(username)})">${escHtml(label)}</button>`
       ).join("") +
@@ -6076,6 +6075,14 @@ function plOpenActMenu(ev, username, groupKey, mode) {
   const pad  = 8;
   const rect = el.getBoundingClientRect();
   let x = ev.clientX, y = ev.clientY + 6;
+  // Actions drop down from the Act button itself, right edges lined up.
+  const anchor = mode === "actions" && ev.currentTarget && ev.currentTarget.getBoundingClientRect
+    ? ev.currentTarget.getBoundingClientRect() : null;
+  if (anchor && anchor.width) {
+    x = anchor.right - rect.width;
+    y = anchor.bottom + 4;
+    if (y + rect.height + pad > window.innerHeight) y = anchor.top - rect.height - 4;
+  }
   if (x + rect.width  + pad > window.innerWidth)  x = window.innerWidth  - rect.width  - pad;
   if (y + rect.height + pad > window.innerHeight) y = ev.clientY - rect.height - 6;
   el.style.left = Math.max(pad, x) + "px";
