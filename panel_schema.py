@@ -277,6 +277,9 @@ def _store(tab, section, title):
         f("window_start", "Window start (HH:MM)", "text", "window_start", pattern=HHMM),
         f("window_end", "Window end (HH:MM)", "text", "window_end", pattern=HHMM),
         f("auto_restock", "Auto-restock detection", "bool", "auto_restock"),
+        f("share_restocks_hub", "Share restocks with hub", "bool", "share_restocks_hub",
+          read=lambda c: bool(_get(c, (section, "share_restocks_hub")) is not False)),   # on by default
+        f("use_hub_restocks", "Use hub restock times", "bool", "use_hub_restocks"),
     ]
 
 

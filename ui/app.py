@@ -729,6 +729,8 @@ def _apply_payload(c: dict, data: dict) -> dict:
     c["bionics"]["window_end"] = data.get("bionics_window_end", "23:59")
     c["bionics"]["priority_order"] = data.get("bionics_priority_order", [])
     c["bionics"]["auto_restock"] = data.get("bionics_auto_restock", False)
+    c["bionics"]["share_restocks_hub"] = bool(data.get("bionics_share_restocks_hub", c["bionics"].get("share_restocks_hub", True)))
+    c["bionics"]["use_hub_restocks"] = bool(data.get("bionics_use_hub_restocks", c["bionics"].get("use_hub_restocks", False)))
 
     c.setdefault("weapon_store", {})
     c["weapon_store"]["enabled"] = data.get("weapon_store_enabled", False)
@@ -740,6 +742,8 @@ def _apply_payload(c: dict, data: dict) -> dict:
     c["weapon_store"]["window_start"] = data.get("weapon_store_window_start", "00:00")
     c["weapon_store"]["window_end"] = data.get("weapon_store_window_end", "23:59")
     c["weapon_store"]["auto_restock"] = data.get("weapon_store_auto_restock", False)
+    c["weapon_store"]["share_restocks_hub"] = bool(data.get("weapon_store_share_restocks_hub", c["weapon_store"].get("share_restocks_hub", True)))
+    c["weapon_store"]["use_hub_restocks"] = bool(data.get("weapon_store_use_hub_restocks", c["weapon_store"].get("use_hub_restocks", False)))
 
     c.setdefault("drug_store", {})
     c["drug_store"]["enabled"] = data.get("drug_store_enabled", False)
@@ -3462,6 +3466,8 @@ def run():
     remote_control.start()
     import crash_share
     crash_share.start()
+    import restock_hub
+    restock_hub.start()
     if "--start-bot" in sys.argv:
         # Restarted (e.g. after an update) while the bot was running: start it again.
         import threading as _threading

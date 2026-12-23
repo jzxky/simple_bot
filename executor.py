@@ -226,6 +226,40 @@ def _window_start_offset(prev_ingame, cur_ingame) -> int:
         tslc = (int(cur_ingame) - int(prev_ingame)) % (24 * 60)
     return 10 * 60 + 30 - min(tslc, cap)
 
+def _share_restock(state: GameState, store_key: str, task, store: dict, prev_server: str,
+                   prev_checked_at: float, views=None):
+    """Send the hub a restock report when this check saw any item's stock go up
+    (Share restocks with hub). Never raises: the hub is optional."""
+    if not store or not task.last_stock:
+        return
+    try:
+        import restock_hub
+        age = int(time.time() - prev_checked_at) if prev_checked_at else 0
+        restock_hub.report_check(store_key, state, task.last_stock, store,
+                                 restock_hub.parse_server(prev_server), views=views,
+                                 snapshot_age_s=age, after_restart=task.stock_from_disk)
+    except Exception as e:
+        state.add_log(f"Restock report to hub failed: {e}")
+
+
+def _hub_restocks_only(store_key: str) -> bool:
+    """True when the store's window may only change from a hub-approved restock."""
+    try:
+        import restock_hub
+        return restock_hub.using(store_key)
+    except Exception:
+        return False
+
+
+def _note_check_time(state: GameState, task, state_updates: dict):
+    """Remember this check's game server time for the next restock report."""
+    task.stock_from_disk = False
+    now = state._estimated_server_time()
+    if now is not None:
+        task.last_checked_server = now.strftime("%Y-%m-%d %H:%M:%S")
+        state_updates["last_checked_server"] = task.last_checked_server
+
+
 _DRUG_TRADE_NAME_MAP = {
     "marijuana": "marijuana",
     "cocaine":   "cocaine",
@@ -4911,12 +4945,15 @@ def handle_check_bionics(action: Action, state: GameState):
     if task is not None:
         from tasks.bionics import save_bionics_state
         prev_ingame = task.last_checked_ingame
+        prev_checked_at = task.last_checked_at
+        prev_server = task.last_checked_server
         task.last_checked_at = time.time()
         state_updates = {"last_checked_at": task.last_checked_at}
 
         # Restock detection — compare stock counts against last snapshot
         b = cfg.load().get("bionics", {})
-        if b.get("auto_restock", False) and task.last_stock:
+        # With "Use hub restock times" on, only a restock approved on the hub moves the window.
+        if b.get("auto_restock", False) and task.last_stock and not _hub_restocks_only("bionics"):
             restocked = [
                 item for item, d in store.items()
                 if d.get("stock", 0) > task.last_stock.get(item, 0)
@@ -4938,12 +4975,16 @@ def handle_check_bionics(action: Action, state: GameState):
                 state.add_log(msg)
                 _notify(state, "bionics_restock", msg)
 
+        _share_restock(state, "bionics", task, store, prev_server, prev_checked_at,
+                       views=task.last_views[0] if task.last_views else None)
+
         # Update last_stock snapshot
         task.last_stock = {item: d.get("stock", 0) for item, d in store.items()}
         state_updates["last_stock"] = task.last_stock
         if state.ingame_mins is not None:
             task.last_checked_ingame = state.ingame_mins
             state_updates["last_checked_ingame"] = state.ingame_mins
+        _note_check_time(state, task, state_updates)
         save_bionics_state(state_updates)
 
     # Log anything currently in stock, regardless of whether the user wants it
@@ -5082,12 +5123,15 @@ def handle_check_weapon_store(action: Action, state: GameState):
     if task is not None:
         from tasks.weapon_store import save_weapon_store_state
         prev_ingame = task.last_checked_ingame
+        prev_checked_at = task.last_checked_at
+        prev_server = task.last_checked_server
         task.last_checked_at = time.time()
         state_updates = {"last_checked_at": task.last_checked_at}
 
         # Restock detection
         ws = cfg.load().get("weapon_store", {})
-        if ws.get("auto_restock", False) and task.last_stock:
+        # With "Use hub restock times" on, only a restock approved on the hub moves the window.
+        if ws.get("auto_restock", False) and task.last_stock and not _hub_restocks_only("weapon_store"):
             restocked = [
                 item for item, d in store.items()
                 if d.get("stock", 0) > task.last_stock.get(item, 0)
@@ -5109,11 +5153,14 @@ def handle_check_weapon_store(action: Action, state: GameState):
                 state.add_log(msg)
                 _notify(state, "weapon_store_restock", msg)
 
+        _share_restock(state, "weapon_store", task, store, prev_server, prev_checked_at)
+
         if state.ingame_mins is not None:
             task.last_checked_ingame = state.ingame_mins
             state_updates["last_checked_ingame"] = state.ingame_mins
         task.last_stock = {item: d.get("stock", 0) for item, d in store.items()}
         state_updates["last_stock"] = task.last_stock
+        _note_check_time(state, task, state_updates)
         save_weapon_store_state(state_updates)
 
     all_in_stock = [i for i, d in store.items() if d.get("stock", 0) > 0]
