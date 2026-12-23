@@ -242,6 +242,15 @@ def _share_restock(state: GameState, store_key: str, task, store: dict, prev_ser
         state.add_log(f"Restock report to hub failed: {e}")
 
 
+def _hub_restocks_only(store_key: str) -> bool:
+    """True when the store's window may only change from a hub-approved restock."""
+    try:
+        import restock_hub
+        return restock_hub.using(store_key)
+    except Exception:
+        return False
+
+
 def _note_check_time(state: GameState, task, state_updates: dict):
     """Remember this check's game server time for the next restock report."""
     task.stock_from_disk = False
@@ -4939,7 +4948,8 @@ def handle_check_bionics(action: Action, state: GameState):
 
         # Restock detection — compare stock counts against last snapshot
         b = cfg.load().get("bionics", {})
-        if b.get("auto_restock", False) and task.last_stock:
+        # With "Use hub restock times" on, only a restock approved on the hub moves the window.
+        if b.get("auto_restock", False) and task.last_stock and not _hub_restocks_only("bionics"):
             restocked = [
                 item for item, d in store.items()
                 if d.get("stock", 0) > task.last_stock.get(item, 0)
@@ -5116,7 +5126,8 @@ def handle_check_weapon_store(action: Action, state: GameState):
 
         # Restock detection
         ws = cfg.load().get("weapon_store", {})
-        if ws.get("auto_restock", False) and task.last_stock:
+        # With "Use hub restock times" on, only a restock approved on the hub moves the window.
+        if ws.get("auto_restock", False) and task.last_stock and not _hub_restocks_only("weapon_store"):
             restocked = [
                 item for item, d in store.items()
                 if d.get("stock", 0) > task.last_stock.get(item, 0)

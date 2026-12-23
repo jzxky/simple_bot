@@ -8,7 +8,9 @@ Two settings per store (config `bionics` / `weapon_store`):
     this check and of the check before it, and the bot version. No character
     name or money. On by default.
   * use_hub_restocks   — set the buy window from the restock a hub user picked
-    on the hub's Restocks page. Off by default.
+    on the hub's Restocks page (or with the Discord button). While it is on,
+    the bot's own Auto-restock detection no longer moves the window: only an
+    approved restock does. Off by default.
 
 The hub lists every report on its own; a person picks the real one. This
 module polls the picked restocks in a background thread (no browser) and the
@@ -121,14 +123,20 @@ def _send(payload: dict):
 def report_check(store: str, state, before: dict, after: dict, prev, views=None,
                  snapshot_age_s: int = 0, after_restart: bool = False) -> bool:
     """Called after a store check. Sends a report in the background if stock went up."""
-    if not after or not sharing(store):
+    if not after:
         return False
     payload = build_report(store, before, after, state._estimated_server_time(), prev,
                            views=views, snapshot_age_s=snapshot_age_s, after_restart=after_restart)
     if not payload:
         return False
+    label = STORE_LABELS[store]
+    waiting = " The buy window changes only once a restock is approved on the hub." if using(store) else ""
+    if not sharing(store):
+        if waiting:
+            state.add_log(f"{label}: stock went up (not shared with the hub).{waiting}")
+        return False
     threading.Thread(target=_send, args=(payload,), name="restock-report", daemon=True).start()
-    state.add_log(f"{STORE_LABELS[store]}: stock went up — sent to the hub's Restocks page.")
+    state.add_log(f"{label}: stock went up — sent to the hub's Restocks page.{waiting}")
     return True
 
 
