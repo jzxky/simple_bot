@@ -3949,6 +3949,10 @@ def _torch_business_steps(action: Action, state: GameState):
                 value = option.get("value", "")
                 if not value or raw.startswith("Please"):
                     continue
+                # Same rule as armed robbery: only businesses the game marks
+                # with a trailing "*" can be torched right now.
+                if "*" not in raw:
+                    continue
                 name = raw.rstrip("*").strip()
                 is_public = _match_public_business(name, TORCH_PUBLIC_BUSINESSES) is not None
                 if name == "Drug House":

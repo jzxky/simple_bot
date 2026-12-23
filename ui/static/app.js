@@ -4107,9 +4107,9 @@ function _serializePriorityTable(tbodyId) {
 const DS_ITEMS = ["Pseudoephedrine", "Epipen", "Medipack"];
 
 const WS_ITEMS = [
-  "Baseball Bat","Pistol","Hand Grenade","Assault Rifle","Katana","Shotgun",
-  "Lightsaber","Sniper Rifle","FlameThrower","Omega Death Laser","Plasma Rifle",
-  "Rail Gun","Protection Vest","Kevlar Bullet Proof Vest","Riot Shield"
+  "Baseball Bat","Colt .45 Revolver","Pistol","Hand Grenade","Assault Rifle","Shotgun",
+  "Sniper Rifle","Omega Death Laser","Plasma Rifle","RPG",
+  "Protection Vest","Kevlar Bullet Proof Vest","Riot Shield"
 ];
 
 const BIONIC_ITEMS = ["arms","legs","eyes","brain","heart"];
@@ -5854,67 +5854,176 @@ function _plOccByName() {
 }
 
 let _activeCareerFilter = "All";
+let _activeWhere = localStorage.getItem("plActiveWhere") === "local" ? "local" : "all";
+let _activeView  = localStorage.getItem("plActiveView") === "grouped" ? "grouped" : "all";
+let _activeSort  = { key: "name", dir: 1 };
+let _plRelations = {};   // lowercase name -> "friendly" | "opps" (war lists + group types)
+
+const _ACTIVE_WHERE_LABEL = { local: "Local", online: "Online", jail: "Jail" };
+const _ACTIVE_WHERE_ORDER = { local: 0, jail: 1, online: 2 };
+const _ACTIVE_REL_ORDER   = { opps: 0, friendly: 1 };
 
 function plFilterCareer(career) {
   _activeCareerFilter = career;
-  document.querySelectorAll(".pl-career-tab").forEach(b => {
-    b.classList.toggle("active", b.textContent.trim() === career);
-  });
   plRenderActive();
 }
 
+function plSetActiveWhere(where) {
+  _activeWhere = where === "local" ? "local" : "all";
+  localStorage.setItem("plActiveWhere", _activeWhere);
+  plRenderActive();
+}
+
+function plSetActiveView(view) {
+  _activeView = view === "grouped" ? "grouped" : "all";
+  localStorage.setItem("plActiveView", _activeView);
+  plRenderActive();
+}
+
+function plSortActive(key) {
+  _activeSort = _activeSort.key === key ? { key, dir: -_activeSort.dir } : { key, dir: 1 };
+  plRenderActive();
+}
+
+// Everyone online, one row each. Jailed players sit in the same list with a
+// Jail badge; "Local" means the * same-city list (jailed or not).
+function _plActiveRows() {
+  const occ    = _plOccByName();
+  const online = _botState.online_players || new Set();
+  const local  = _botState.local_players  || new Set();
+  const jail   = _botState.jail_players   || new Set();
+  const names  = new Set([...online, ...local, ...jail]);
+  return [...names].map(n => {
+    const p = occ[n.toLowerCase()];
+    const where = jail.has(n) ? "jail" : local.has(n) ? "local" : "online";
+    return {
+      name: n, p, where, local: local.has(n),
+      career: p ? _careerGroup(p.occupation) : "Other",
+      rel: _plRelations[n.toLowerCase()] || "",
+    };
+  });
+}
+
+function _plActiveActions(r) {
+  // Crimes only for local players who aren't in jail; same rules as the popup.
+  const btn = (kind, label, title) =>
+    `<button type="button" class="pl-act-mini" title="${escHtml(title || label)}"
+       onclick="event.stopPropagation(); plQuickInteract(event, '${kind}', ${escJsStr(r.name)}, '${r.where}')">${escHtml(label)}</button>`;
+  const out = [];
+  if (r.where === "local") {
+    const home = r.p ? (r.p.homecity || "") : "";
+    const eq = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
+    const canBreak = eq(home, _botState.city || "");
+    const canHack  = canBreak && eq(home, _botState.home_city || "");
+    out.push(btn("pickpocket", "PP", "Pickpocket"), btn("mugging", "Mug"));
+    if (canHack)  out.push(btn("hack", "Hack"));
+    if (canBreak) out.push(btn("breaking", "B&E", "Break & Enter"));
+  }
+  out.push(btn("transfer", "$", "Transfer money"));
+  out.push(`<button type="button" class="pl-act-mini" title="Send message"
+       onclick="event.stopPropagation(); plMessage(${escJsStr(r.name)})">Msg</button>`);
+  return out.join("");
+}
+
+function _plActiveRowHtml(r) {
+  const color = _CAREER_COLORS[r.career] || _CAREER_COLORS["Other"];
+  const mayor = r.career === "Mayor" ? " pl-active-mayor" : "";
+  const tag = r.rel === "opps" ? `<span class="pl-rel pl-rel-opps">Opp</span>`
+            : r.rel === "friendly" ? `<span class="pl-rel pl-rel-friendly">Friendly</span>` : "";
+  const job  = r.p ? (r.p.occupation || "?") : "Not in player DB";
+  const rank = r.p && r.p.rank ? ` · ${r.p.rank}` : "";
+  return `<tr>
+    <td class="pl-at-name"><button type="button" class="pl-active-name${mayor}" style="color:${color}"
+        onclick="plOpenActMenu(event, ${escJsStr(r.name)}, '${r.where}', 'profile')">${escHtml(r.name)}</button>${tag}</td>
+    <td><span class="pl-where pl-where-${r.where}">${_ACTIVE_WHERE_LABEL[r.where]}</span></td>
+    <td class="pl-at-hide-m">${escHtml(job + rank)}</td>
+    <td class="pl-at-hide-m">${escHtml(r.p ? (r.p.homecity || "?") : "?")}</td>
+    <td class="pl-at-acts"><span class="pl-at-acts-full">${_plActiveActions(r)}</span>
+      <button type="button" class="pl-act-mini pl-at-acts-m"
+        onclick="plOpenActMenu(event, ${escJsStr(r.name)}, '${r.where}', 'actions')">Act ▾</button></td>
+  </tr>`;
+}
+
 function plRenderActive() {
-  const content  = document.getElementById("pl-active-content");
-  const legendEl = document.getElementById("pl-active-legend");
+  const content = document.getElementById("pl-active-content");
   if (!content) return;
 
-  if (legendEl) {
-    legendEl.innerHTML = Object.entries(_CAREER_COLORS)
-      .filter(([g]) => g !== "Other")
-      .map(([g, c]) => `<span class="pl-legend-item"><span class="pl-legend-dot" style="background:${c}"></span>${g}</span>`)
-      .join("");
+  const all = _plActiveRows();
+  const nLocal = all.filter(r => r.local).length;
+  const setN = (id, n) => { const el = document.getElementById(id); if (el) el.textContent = n; };
+  setN("pl-active-n-local", nLocal);
+  setN("pl-active-n-all", all.length);
+  document.querySelectorAll("#pl-active-where button").forEach(b =>
+    b.classList.toggle("on", b.dataset.where === _activeWhere));
+  document.querySelectorAll("#pl-active-view button").forEach(b =>
+    b.classList.toggle("on", b.dataset.view === _activeView));
+
+  const q = (document.getElementById("pl-active-search")?.value || "").trim().toLowerCase();
+  let rows = all.filter(r => (_activeWhere === "all" || r.local) &&
+                             (!q || r.name.toLowerCase().includes(q)));
+
+  // Career pills count what's left after Local/All and search.
+  const pills = document.getElementById("pl-career-tabs");
+  if (pills) {
+    const counts = {};
+    rows.forEach(r => { counts[r.career] = (counts[r.career] || 0) + 1; });
+    const careers = Object.keys(_CAREER_COLORS).filter(c => counts[c] || c === _activeCareerFilter);
+    pills.innerHTML =
+      `<button type="button" class="pl-career-tab${_activeCareerFilter === "All" ? " active" : ""}"
+         onclick="plFilterCareer('All')">All <i>${rows.length}</i></button>` +
+      careers.map(c => `<button type="button" class="pl-career-tab${_activeCareerFilter === c ? " active" : ""}"
+         onclick="plFilterCareer('${c}')"><span class="pl-legend-dot" style="background:${_CAREER_COLORS[c]}"></span>${c} <i>${counts[c] || 0}</i></button>`).join("");
+  }
+  if (_activeCareerFilter !== "All") rows = rows.filter(r => r.career === _activeCareerFilter);
+
+  const k = _activeSort.key, dir = _activeSort.dir;
+  const val = r => k === "where"  ? _ACTIVE_WHERE_ORDER[r.where]
+                 : k === "career" ? `${r.career} ${r.p ? r.p.occupation || "" : ""} ${r.p ? r.p.rank || "" : ""}`.toLowerCase()
+                 : k === "home"   ? (r.p ? (r.p.homecity || "") : "~").toLowerCase()
+                 : k === "rel"    ? (_ACTIVE_REL_ORDER[r.rel] ?? 2)
+                 : r.name.toLowerCase();
+  rows.sort((a, b) => {
+    const va = val(a), vb = val(b);
+    if (va < vb) return -dir;
+    if (va > vb) return dir;
+    return a.name.localeCompare(b.name);
+  });
+
+  if (!rows.length) {
+    content.innerHTML = `<span class="pl-active-empty">${all.length ? "No players match." : "No one online yet."}</span>`;
+    return;
   }
 
-  const occ      = _plOccByName();
-  const online   = _botState.online_players ? [..._botState.online_players] : [];
-  const local    = _botState.local_players  ? [..._botState.local_players]  : [];
-  const jail     = _botState.jail_players   ? [..._botState.jail_players]   : [];
-  const localSet = new Set(local);
+  const arrow = key => _activeSort.key === key ? (dir > 0 ? " ▲" : " ▼") : "";
+  const th = (key, label, cls) =>
+    `<th class="pl-th pl-th-sort${cls ? " " + cls : ""}" onclick="plSortActive('${key}')">${label}${arrow(key)}</th>`;
+  const head = `<thead><tr>${th("name", "Name")}${th("where", "Where")}${th("career", "Career · Rank", "pl-at-hide-m")}${th("home", "Home", "pl-at-hide-m")}<th class="pl-th">Actions</th></tr></thead>`;
 
-  const groups = [
-    { key: "online", title: "Online (other cities)", names: online.filter(n => !localSet.has(n)) },
-    { key: "local",  title: "Local City",            names: local },
-    { key: "jail",   title: "In Jail",               names: jail },
-  ];
+  let body;
+  if (_activeView === "grouped") {
+    const order = Object.keys(_CAREER_COLORS);
+    const byCareer = {};
+    rows.forEach(r => (byCareer[r.career] = byCareer[r.career] || []).push(r));
+    body = order.filter(c => byCareer[c]).map(c =>
+      `<tbody><tr class="pl-at-group"><td colspan="5"><span class="pl-legend-dot" style="background:${_CAREER_COLORS[c]}"></span>${c} <i>${byCareer[c].length}</i></td></tr>` +
+      byCareer[c].map(_plActiveRowHtml).join("") + `</tbody>`).join("");
+  } else {
+    body = `<tbody>${rows.map(_plActiveRowHtml).join("")}</tbody>`;
+  }
+  content.innerHTML = `<div class="pl-at-wrap"><table class="pl-at">${head}${body}</table></div>`;
+}
 
-  content.innerHTML = groups.map(g => {
-    let names = g.names.slice().sort((a, b) => a.localeCompare(b));
-    if (_activeCareerFilter !== "All") {
-      names = names.filter(n => {
-        const p = occ[n.toLowerCase()];
-        return p && _careerGroup(p.occupation) === _activeCareerFilter;
-      });
-    }
-    const chips = names.length
-      ? names.map(n => {
-          const p     = occ[n.toLowerCase()];
-          const color = p ? _careerColor(p.occupation) : _CAREER_COLORS["Other"];
-          const title = p ? `${p.occupation || "?"} · ${p.homecity || "?"}` : "not in player DB";
-          const mayorCls = p && _careerGroup(p.occupation) === "Mayor" ? " pl-active-mayor" : "";
-          return `<button class="pl-active-name${mayorCls}" style="color:${color}" title="${escHtml(title)}"
-                    onclick="plOpenActMenu(event, ${escJsStr(n)}, '${g.key}')">${escHtml(n)}</button>`;
-        }).join("")
-      : `<span class="pl-active-empty">None</span>`;
-    return `<div class="pl-active-group">
-      <div class="pl-active-group-head">${escHtml(g.title)} <span class="pl-active-count">${names.length}</span></div>
-      <div class="pl-active-names">${chips}</div>
-    </div>`;
-  }).join("");
+// Inline row buttons: same requests as the popup's, result shown in a small toast.
+function plQuickInteract(ev, crime, username, where) {
+  plOpenActMenu(ev, username, where, "actions");
+  plDoInteract(crime, username);
 }
 
 let _actMenuEl = null;
 
-function plOpenActMenu(ev, username, groupKey) {
+// mode "actions": just the action buttons (Act button, inline row buttons).
+// mode "profile": avatar and player details, no actions (tapping a name).
+function plOpenActMenu(ev, username, groupKey, mode) {
   ev.stopPropagation();
   plCloseActMenu();
 
@@ -5933,35 +6042,51 @@ function plOpenActMenu(ev, username, groupKey) {
     if (canHack)  actions.push(["hack", "Hack"]);
     if (canBreak) actions.push(["breaking", "Break & Enter"]);
   }
-  actions.push(["transfer", "Transfer Money"]);
+  actions.push(["transfer", "Transfer Money"], ["message", "Send Message"]);
 
   const p       = _plOccByName()[username.toLowerCase()];
   const nameCol = p ? _careerColor(p.occupation) : _CAREER_COLORS["Other"];
-  const rowsHtml = p
-    ? `<div class="pl-act-row"><span>City</span><b>${escHtml(p.homecity || "?")}</b></div>` +
-      `<div class="pl-act-row"><span>Job</span><b>${escHtml(p.occupation || "?")}</b></div>` +
-      `<div class="pl-act-row"><span>Rank</span><b>${escHtml(p.rank || "?")}</b></div>`
-    : `<div class="pl-act-row pl-act-unknown">Not in player DB</div>`;
-  const avatarHtml = (p && p.pic_url)
-    ? `<img class="pl-act-avatar" src="/api/player_image/${encodeURIComponent(username)}" alt=""
-            onerror="this.style.display='none'">`
-    : "";
-
   const el = document.createElement("div");
-  el.className = "pl-act-menu";
-  el.innerHTML =
-    `<div class="pl-act-menu-top">${avatarHtml}<div class="pl-act-menu-head" style="color:${nameCol}">${escHtml(username)}</div></div>` +
-    `<div class="pl-act-details">${rowsHtml}</div>` +
-    actions.map(([kind, label]) =>
-      `<button class="pl-act-btn" onclick="plDoInteract('${kind}', ${escJsStr(username)})">${escHtml(label)}</button>`
-    ).join("") +
-    `<div class="pl-act-result" style="display:none"></div>`;
+  if (mode === "profile") {
+    const row = (k, v) => v ? `<div class="pl-act-row"><span>${k}</span><b>${escHtml(v)}</b></div>` : "";
+    const rel = _plRelations[username.toLowerCase()];
+    const relHtml = rel === "opps" ? `<span class="pl-rel pl-rel-opps">Opp</span>`
+                  : rel === "friendly" ? `<span class="pl-rel pl-rel-friendly">Friendly</span>` : "";
+    const rowsHtml = p
+      ? row("City", p.homecity || "?") + row("Job", p.occupation || "?") + row("Rank", p.rank || "?") +
+        row("Crew", p.crew_name) + row("Group", p.group_name || p.group) +
+        row("Where", _ACTIVE_WHERE_LABEL[groupKey])
+      : `<div class="pl-act-row pl-act-unknown">Not in player DB</div>`;
+    const avatarHtml = (p && p.pic_url)
+      ? `<img class="pl-act-avatar" src="/api/player_image/${encodeURIComponent(username)}" alt=""
+              onerror="this.style.display='none'">`
+      : "";
+    el.className = "pl-act-menu pl-profile-box";
+    el.innerHTML =
+      `<div class="pl-act-menu-top">${avatarHtml}<div class="pl-act-menu-head" style="color:${nameCol}">${escHtml(username)}</div>${relHtml}</div>` +
+      `<div class="pl-act-details">${rowsHtml}</div>`;
+  } else {
+    el.className = "pl-act-menu pl-act-dropdown";
+    el.innerHTML =
+      actions.map(([kind, label]) =>
+        `<button class="pl-act-btn" onclick="plDoInteract('${kind}', ${escJsStr(username)})">${escHtml(label)}</button>`
+      ).join("") +
+      `<div class="pl-act-result" style="display:none"></div>`;
+  }
   document.body.appendChild(el);
   _actMenuEl = el;
 
   const pad  = 8;
   const rect = el.getBoundingClientRect();
   let x = ev.clientX, y = ev.clientY + 6;
+  // Actions drop down from the Act button itself, right edges lined up.
+  const anchor = mode === "actions" && ev.currentTarget && ev.currentTarget.getBoundingClientRect
+    ? ev.currentTarget.getBoundingClientRect() : null;
+  if (anchor && anchor.width) {
+    x = anchor.right - rect.width;
+    y = anchor.bottom + 4;
+    if (y + rect.height + pad > window.innerHeight) y = anchor.top - rect.height - 4;
+  }
   if (x + rect.width  + pad > window.innerWidth)  x = window.innerWidth  - rect.width  - pad;
   if (y + rect.height + pad > window.innerHeight) y = ev.clientY - rect.height - 6;
   el.style.left = Math.max(pad, x) + "px";
@@ -5976,7 +6101,14 @@ document.addEventListener("click", e => {
   if (_actMenuEl && !_actMenuEl.contains(e.target)) plCloseActMenu();
 });
 
+// Opens the Comms "New Message" box addressed to this player.
+function plMessage(username) {
+  plCloseActMenu();
+  commsShowCompose(username);
+}
+
 function plDoInteract(crime, username) {
+  if (crime === "message") { plMessage(username); return; }
   if (!_actMenuEl) return;
   let amount = 0;
   if (crime === "transfer") {
@@ -6027,6 +6159,7 @@ function loadPlayers() {
     .then(data => {
       _plData   = (data.players || []).map(p => ({ ...p, group: p.group_name ?? p.group ?? "" }));
       _plGroups = data.groups || [];
+      _plRelations = data.relations || {};
       _plHubManaged = !!data.hub_managed;
       _plApplyGroupsLock();
       plFilter();
@@ -7323,13 +7456,21 @@ function commsSendReply() {
   }).catch(() => {});
 }
 
-function commsShowCompose() {
-  document.getElementById("comms-compose-overlay").style.display = "flex";
-  document.getElementById("comms-compose-to").value = "";
+function commsShowCompose(to) {
+  const ov = document.getElementById("comms-compose-overlay");
+  // Lift the overlay to <body> so it also opens from other sections (Players
+  // > Active) while the Comms tab is hidden.
+  if (ov.parentElement !== document.body) document.body.appendChild(ov);
+  ov.style.display = "flex";
+  document.getElementById("comms-compose-to").value = typeof to === "string" ? to : "";
   document.getElementById("comms-compose-subject").value = "";
   document.getElementById("comms-compose-body").value = "";
   document.getElementById("comms-compose-to-status").textContent = "";
   document.getElementById("comms-compose-send-btn").disabled = true;
+  if (typeof to === "string" && to) {
+    commsValidatePlayer();
+    document.getElementById("comms-compose-subject").focus();
+  }
 }
 
 function commsHideCompose() {
