@@ -159,6 +159,25 @@ def gym_travel_cooldown_active() -> bool:
     return time.monotonic() < _gym_travel_cooldown_until
 
 
+# Casino back-off: set when a casino run can't do anything (travel failed,
+# casino page had no options) so the task doesn't retry every few seconds and
+# starve lower-priority tasks.
+_casino_retry_until: float = 0.0
+
+
+def casino_retry_cooldown_active() -> bool:
+    return time.monotonic() < _casino_retry_until
+
+
+def casino_retry_cooldown_remaining() -> int:
+    return max(0, int(_casino_retry_until - time.monotonic()))
+
+
+def _casino_back_off(minutes: int = 10):
+    global _casino_retry_until
+    _casino_retry_until = time.monotonic() + minutes * 60
+
+
 _launder_cooldown_until: float = 0.0
 _launder_cooldown_city: str = ""
 
@@ -184,7 +203,8 @@ def launder_cooldown_remaining() -> int:
 def reset_all_cooldowns():
     global _travel_warrant_cooldown_until, _drug_manufacture_cooldown_until
     global _no_vehicle_cooldown_until, _gym_travel_cooldown_until
-    global _launder_cooldown_until, _launder_cooldown_city
+    global _launder_cooldown_until, _launder_cooldown_city, _casino_retry_until
+    _casino_retry_until = 0.0
     _travel_warrant_cooldown_until = 0.0
     global _drug_stock_travel_block_until
     _drug_stock_travel_block_until = 0.0
@@ -7085,6 +7105,10 @@ def _set_travel_outcome(ok: bool, code: str, message: str):
 
 _CASINO_URL = "/localcity/businesses.asp?name=Casino"
 _BEIRUT = "Beirut"
+
+
+def _is_beirut(city: str) -> bool:
+    return (city or "").strip().lower().startswith("beirut")
 _CASINO_STOP_TEXT = "don't you think"
 _CASINO_RADIO_VALUE = {"slots": "slot", "blackjack": "blackjack"}
 
@@ -7742,7 +7766,10 @@ def _handle_casino_stop(soup: "BeautifulSoup", state: GameState, label: str):
         save_casino_release_at(release_at)
         state.add_log(f"{label}: session over, locked out until {datetime.fromtimestamp(release_at).strftime('%Y-%m-%d %H:%M:%S')}.")
     else:
-        state.add_log(f"{label}: session over.")
+        # No readable "Try again after" time: wait 10 minutes rather than
+        # reloading the casino every few seconds.
+        save_casino_release_at(time.time() + 10 * 60)
+        state.add_log(f"{label}: session over — trying again in 10 minutes.")
 
 
 def _play_slots(state: GameState, bet_amount: int):
@@ -7852,27 +7879,55 @@ def handle_casino(action: Action, state: GameState):
     bet_amount = int(casino_cfg.get("bet_amount", 100))
     auto_travel = casino_cfg.get("auto_travel", False)
 
-    if state.current_city != _BEIRUT:
+    radio_value = _CASINO_RADIO_VALUE.get(activity, "slot")
+
+    def _load_casino_page():
+        _nav(_u(_CASINO_URL), state)
+        if not _check_session(state):
+            return None
+        return BeautifulSoup(browser.page().content(), "html.parser")
+
+    def _has_casino_form(soup) -> bool:
+        return bool(soup and soup.find("input", attrs={"name": "casinooption"}))
+
+    soup = None
+    if not _is_beirut(state.current_city):
         if not auto_travel or travel_halted():
             return
-        state.add_log("Casino: travelling to Beirut...")
-        result = handle_travel(Action("travel", target_city=_BEIRUT, method="own_vehicle"), state)
-        if result == 0:
-            state.add_log("Casino: travel to Beirut failed — skipping.")
+        # The remembered location can be stale or misread: load the casino page
+        # first (which also re-reads the location) before deciding to travel.
+        soup = _load_casino_page()
+        if soup is None:
             return
-        if state.current_city != _BEIRUT:
-            state.add_log(f"Casino: still not in Beirut after travel ({state.current_city}) — skipping.")
-            return
+        if not (_is_beirut(state.current_city) or _has_casino_form(soup)):
+            where = state.current_city or "unknown"
+            state.add_log(f"Casino: travelling to Beirut (location shows {where})...")
+            result = handle_travel(Action("travel", target_city=_BEIRUT, method="own_vehicle"), state)
+            if result == 0:
+                _casino_back_off(10)
+                state.add_log("Casino: travel to Beirut failed — trying again in 10 minutes.")
+                return
+            if not _is_beirut(state.current_city):
+                _casino_back_off(10)
+                state.add_log(f"Casino: still not in Beirut after travel ({state.current_city}) — trying again in 10 minutes.")
+                return
+            soup = None
 
-    _nav(_u(_CASINO_URL), state)
-    if not _check_session(state):
-        return
+    if soup is None or not _has_casino_form(soup):
+        soup = _load_casino_page()
+        if soup is None:
+            return
 
     page = browser.page()
-    radio_value = _CASINO_RADIO_VALUE.get(activity, "slot")
-    soup = BeautifulSoup(page.content(), "html.parser")
     if not soup.find("input", attrs={"name": "casinooption", "value": radio_value}):
-        state.add_log(f"Casino: could not find the '{activity}' option on the casino page.")
+        if _casino_stopped(soup):
+            _handle_casino_stop(soup, state, "Casino")
+            return
+        fail_div = soup.find("div", id="fail")
+        reason = f" Page says: {fail_div.get_text(' ', strip=True)[:150]}" if fail_div else ""
+        _casino_back_off(10)
+        state.add_log(f"Casino: could not find the '{activity}' option on the casino page — "
+                      f"trying again in 10 minutes.{reason}")
         return
     if not _select_radio(page, "casinooption", radio_value):
         state.add_log(f"Casino: couldn't select the '{activity}' option — not submitting.")

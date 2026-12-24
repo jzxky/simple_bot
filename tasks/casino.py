@@ -45,7 +45,7 @@ class CasinoTask(Task):
         casino_cfg = cfg.load().get("casino", {})
         if not casino_cfg.get("enabled", False):
             return False
-        if state.current_city.lower() != "beirut":
+        if not state.current_city.strip().lower().startswith("beirut"):
             # When smart travel is on, the director handles positioning — the casino
             # task only runs the activity once already in Beirut.
             if cfg.load().get("smart_travel", {}).get("enabled", False):
@@ -61,6 +61,9 @@ class CasinoTask(Task):
                 return False
             if executor.travel_warrant_cooldown_active() or executor.drug_stock_travel_block_active():
                 return False
+        import executor
+        if executor.casino_retry_cooldown_active():
+            return False
         return time.time() >= load_casino_release_at()
 
     def blocked_reasons(self, state):
@@ -75,7 +78,7 @@ class CasinoTask(Task):
         casino_cfg = cfg.load().get("casino", {})
         if not casino_cfg.get("enabled", False):
             reasons.append("Not enabled")
-        elif state.current_city.lower() != "beirut":
+        elif not state.current_city.strip().lower().startswith("beirut"):
             if cfg.load().get("smart_travel", {}).get("enabled", False):
                 reasons.append("Not in Beirut (smart travel)")
             elif not casino_cfg.get("auto_travel", False):
@@ -88,6 +91,9 @@ class CasinoTask(Task):
                     reasons.append("Warrant travel cooldown")
                 if executor.drug_stock_travel_block_active():
                     reasons.append("Carrying drug house stock")
+        import executor
+        if executor.casino_retry_cooldown_active():
+            reasons.append(f"Retry cooldown ({executor.casino_retry_cooldown_remaining() // 60}m)")
         release_at = load_casino_release_at()
         if time.time() < release_at:
             remaining = (release_at - time.time()) / 60
