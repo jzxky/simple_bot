@@ -604,8 +604,8 @@ def _execute_for_reply(executor, state: GameState, kind: str, **params):
 def _run(c: dict):
     global state
     headless = c.get("misc", {}).get("headless", False)
-    # Always use the .net domain (both normal and headless mode).
-    urls.set_domain("mafiamatrix.net")
+    domain = urls.domain_from_config(c)
+    urls.set_domain(domain)
 
     state = GameState()
     state.bot_running = True
@@ -623,6 +623,10 @@ def _run(c: dict):
 
     state.add_log = _add_log_with_file
 
+    state.add_log(f"Game site: {urls.BASE_URL}")
+    if headless and domain.endswith(".com"):
+        state.add_log("Warning: headless mode on mafiamatrix.com is likely to get Cloudflare checks. "
+                      "Turn Headless Mode off in Settings > Bot if the bot keeps pausing.")
     try:
         state.add_log("Starting browser...")
         browser.start(headless=headless)
@@ -660,6 +664,9 @@ def _run(c: dict):
                 browser.capture_if_watched()
 
                 if _pause_event.is_set():
+                    # A challenge seen while paused is handled by the user
+                    # before Resume; don't pause again for it afterwards.
+                    browser.take_cloudflare_seen()
                     time.sleep(1)
                     continue
 
@@ -670,9 +677,11 @@ def _run(c: dict):
                     continue
 
                 # Detect Cloudflare challenge — pause and wait for manual resolution
-                if browser.is_cloudflare_challenge():
+                cf_url = browser.take_cloudflare_seen()
+                if browser.is_cloudflare_challenge() or cf_url:
+                    where = "" if browser.is_cloudflare_challenge() else f" (on {cf_url})"
                     msg = (
-                        "Cloudflare gateway detected — manual takeover required. "
+                        f"Cloudflare check detected{where} — manual takeover required. "
                         "Complete the challenge in the browser then press Resume."
                     )
                     state.add_log(msg)

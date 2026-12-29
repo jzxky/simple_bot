@@ -103,6 +103,7 @@ class _Side:
                 pg = self._context.new_page()
                 browser._patch_content(pg)
                 browser.watch_dead_page(pg)
+                browser.watch_cloudflare(pg)
                 return pg
             except Exception as e:
                 if attempt == 2 or not browser.is_lost_error(e):

@@ -13,6 +13,7 @@ from flask import Flask, render_template, request, jsonify, abort, send_file, se
 import config as cfg
 import bot
 import paths
+import urls
 import players as pl
 import character_history as ch
 import action_log
@@ -623,6 +624,8 @@ def _apply_payload(c: dict, data: dict) -> dict:
         c["misc"]["browser_restart_hours"] = 24
     c["misc"]["min_cash_on_hand"] = int(data.get("min_cash_on_hand", 0))
     c["misc"]["headless"] = data.get("headless", False)
+    if data.get("domain") in urls.DOMAINS:
+        c["misc"]["domain"] = data["domain"]
     c.setdefault("communications", {})
     c["communications"]["enabled"] = data.get("comms_enabled", False)
     c["misc"]["show_scheduler"] = data.get("show_scheduler", False)

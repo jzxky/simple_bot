@@ -26,5 +26,6 @@ Repository: `jzxky/simple_bot`
 - `.env`, `config.json`, `.browser_profile/` must always be in `.gitignore` and never committed
 - Use patchright (not playwright), with `channel="chrome"` and patchright's built-in launcher
 - Bot runs headed (headless=False) — machines always have a display
-- No mobile user-agent globally — use mobile UA only for agcrime.asp pages via `set_extra_http_headers`
+- No mobile user-agent globally — the mobile UA for agcrime.asp (Breaking & Entering) is only sent on mafiamatrix.net; on .com the header swap triggers Cloudflare
+- Keep the Chrome launch ordinary (`browser._launch_options`): the default domain mafiamatrix.com is behind Cloudflare, so no extra command-line flags, no `ignore_default_args`, no timezone/locale overrides and no custom user agent or headers without testing them against Cloudflare first
 - Community service always picks the last option (highest tier) automatically

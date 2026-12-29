@@ -53,6 +53,13 @@ def _run():
     no_ui = "--noui" in sys.argv
     if not no_ui:
         threading.Thread(target=_open_browser, daemon=True).start()
+    # Point every module at the chosen game domain before anything (live view,
+    # player lookups) fetches a game page; bot start sets it again.
+    try:
+        import config as _cfg, urls as _urls
+        _urls.set_domain(_urls.domain_from_config(_cfg.load()))
+    except Exception:
+        pass
     from ui.app import run
     run()
 
