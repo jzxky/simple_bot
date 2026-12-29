@@ -558,6 +558,7 @@ function _buildPayload() {
     screenshot_errors: (document.getElementById("screenshot_errors")||{checked:false}).checked,
     show_timers_row: (document.getElementById("show_timers_row")||{checked:true}).checked,
     headless: document.getElementById("headless").checked,
+    domain: document.getElementById("game_domain")?.value,
     comms_enabled: (document.getElementById("comms_enabled")||{checked:false}).checked,
     event_boss_enabled: (document.getElementById("event_boss_enabled")||{checked:false}).checked,
     logout_on_stop: document.getElementById("logout_on_stop").checked,

@@ -2208,6 +2208,15 @@ _MOBILE_UA = (
 )
 
 
+def _set_mobile_ua(page):
+    """Breaking & Entering's target dropdown is on the mobile page. On .com
+    (behind Cloudflare) swapping the User-Agent header while the rest of
+    Chrome still says desktop Chrome triggers a Cloudflare check, so the swap
+    is only made on .net until a desktop route for B&E exists."""
+    if urls.BASE_URL.endswith(".net"):
+        _set_mobile_ua(page)
+
+
 def _log_agg(state: GameState, crime: str, result: str, target: str, message: str = "",
              amount: "int | None" = None, **detail):
     """Record one aggravated-crime attempt in the action history. Skipped
@@ -2238,7 +2247,7 @@ def _breaking_entering_steps(action: Action, state: GameState):
     threshold = action.params.get("threshold", 0)
     page = browser.page()
 
-    page.set_extra_http_headers({"User-Agent": _MOBILE_UA})
+    _set_mobile_ua(page)
     try:
         _nav(_u("/income/agcrime.asp"), state)
         if not _check_session(state):
@@ -2551,7 +2560,7 @@ def _interact_simple_crime(crime: str, target: str, state: GameState) -> dict:
 def _interact_breaking(target: str, state: GameState) -> dict:
     """One-shot Breaking & Entering against a single named target (mobile UA)."""
     page = browser.page()
-    page.set_extra_http_headers({"User-Agent": _MOBILE_UA})
+    _set_mobile_ua(page)
     try:
         _nav(_u("/income/agcrime.asp"), state)
         if not _check_session(state):

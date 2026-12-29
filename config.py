@@ -79,6 +79,7 @@ DEFAULT_CONFIG = {
         "browser_restart_hours": 24,
         "min_cash_on_hand": 0,
         "headless": False,
+        "domain": "mafiamatrix.com",
         "show_scheduler": False,
         "debug_logging": False,
         "show_timers_row": True,

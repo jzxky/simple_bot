@@ -49,36 +49,48 @@ def _clear_window_placement(profile_dir: str):
         pass
 
 
-_DESKTOP_UA = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-    "AppleWebKit/537.36 (KHTML, like Gecko) "
-    "Chrome/136.0.0.0 Safari/537.36"
-)
+def _set_profile_prefs(profile_dir: str):
+    """Turn off notification prompts and the save-password bubble in the
+    profile itself, instead of with command-line flags (extra flags make
+    Chrome look automated to Cloudflare)."""
+    prefs_path = os.path.join(profile_dir, "Default", "Preferences")
+    try:
+        prefs = {}
+        if os.path.exists(prefs_path):
+            with open(prefs_path, "r", encoding="utf-8") as f:
+                prefs = json.load(f)
+        before = json.dumps(prefs, sort_keys=True)
+        profile = prefs.setdefault("profile", {})
+        profile.setdefault("default_content_setting_values", {})["notifications"] = 2
+        profile["password_manager_enabled"] = False
+        prefs["credentials_enable_service"] = False
+        if json.dumps(prefs, sort_keys=True) != before:
+            os.makedirs(os.path.dirname(prefs_path), exist_ok=True)
+            with open(prefs_path, "w", encoding="utf-8") as f:
+                json.dump(prefs, f)
+    except Exception:
+        pass
 
 
 def _launch_options(headless: bool) -> "tuple[dict, dict]":
-    """(launch options, context options) shared by every browser the bot opens."""
-    # --disable-quic: Chrome's HTTP/3 (QUIC over UDP) connections to the
-    # Cloudflare-fronted site intermittently die with ERR_QUIC_PROTOCOL_ERROR;
-    # plain HTTP/2 over TCP is reliable.
-    args = ["--disable-notifications", "--disable-save-password-bubble", "--disable-wake-lock",
-            "--disable-quic"]
+    """(launch options, context options) shared by every browser the bot opens.
+
+    Keep this an ordinary Chrome launch: the game's .com domain is behind
+    Cloudflare, and patchright only stays undetected with real Chrome, its own
+    default flags, no viewport and no custom headers or user agent. Do not add
+    command-line flags, ignore_default_args, timezone/locale overrides or a
+    user_agent here without checking them against Cloudflare first."""
     launch = {
         "channel": "chrome",
         "headless": headless,
+        # Without this Playwright adds --no-sandbox, itself a giveaway flag.
         "chromium_sandbox": True,
-        "args": args,
-        # Patchright adds this by default; Chrome then shows an "unsupported
-        # command-line flag" infobar. Strip it from the default args.
-        "ignore_default_args": ["--disable-blink-features=AutomationControlled"],
+        "args": ["--start-maximized"] if not headless else [],
     }
-    ctx = {"locale": "en-US", "timezone_id": "America/New_York"}
     if headless:
-        args.append("--window-size=1920,1080")
-        ctx.update(viewport={"width": 1920, "height": 1080}, user_agent=_DESKTOP_UA)
+        ctx = {"viewport": {"width": 1920, "height": 1080}}
     else:
-        args.append("--start-maximized")
-        ctx.update(no_viewport=True)
+        ctx = {"no_viewport": True}
     return launch, ctx
 
 
@@ -87,6 +99,7 @@ def launch_context(pw, profile_dir: str, headless: bool = False) -> BrowserConte
     with the bot's standard settings."""
     os.makedirs(profile_dir, exist_ok=True)
     _clear_window_placement(profile_dir)
+    _set_profile_prefs(profile_dir)
     launch, ctx = _launch_options(headless)
     return pw.chromium.launch_persistent_context(profile_dir, **launch, **ctx)
 
@@ -219,6 +232,46 @@ def _prepare_page(pg: Page):
     _patch_content(pg)
     _watch_crashes(pg)
     watch_dead_page(pg)
+    watch_cloudflare(pg)
+
+
+# Cloudflare marks a challenge page with the response header
+# "cf-mitigated: challenge". Every page (main browser and side windows)
+# records one, so the bot loop can pause even when a side window hit it.
+_cf_seen_url = ""
+_cf_lock = threading.Lock()
+
+
+def watch_cloudflare(pg: Page):
+    """Flag a Cloudflare challenge served to any page load in pg."""
+    if getattr(pg, "_bot_cf_watched", False):
+        return
+
+    def on_response(resp):
+        global _cf_seen_url
+        try:
+            if resp.request.resource_type != "document":
+                return
+            if (resp.headers.get("cf-mitigated") or "").lower() != "challenge":
+                return
+            with _cf_lock:
+                _cf_seen_url = resp.url
+        except Exception:
+            pass
+
+    try:
+        pg.on("response", on_response)
+        pg._bot_cf_watched = True
+    except Exception:
+        pass
+
+
+def take_cloudflare_seen() -> str:
+    """URL of a Cloudflare challenge some page got since the last call ("" if none)."""
+    global _cf_seen_url
+    with _cf_lock:
+        url, _cf_seen_url = _cf_seen_url, ""
+    return url
 
 
 # The game sends a dead character to /dead.asp on any page load. Every page
@@ -887,9 +940,17 @@ def watch_frame(after: int = -1, wait: float = 0.0):
         return _watch_frame
 
 
+_CF_TITLES = ("Just a moment", "Attention Required", "Verify you are human")
+
+
 def is_cloudflare_challenge() -> bool:
+    """True while the main tab shows a Cloudflare challenge page."""
     try:
-        return "Just a moment" in _page.title()
+        title = _page.title()
+        if any(t in title for t in _CF_TITLES):
+            return True
+        return bool(_page.query_selector(
+            "#challenge-form, #cf-challenge-running, .cf-browser-verification"))
     except Exception:
         return False
 
