@@ -873,8 +873,13 @@ def save():
 
     # Once credentials are hidden the UI can't write them, and can't un-hide
     # them either — both are .env-only from then on.
+    # Only turn hiding on when this page's own toggle went from off to on. A
+    # page rendered while hiding was on shows the toggle locked on, so without
+    # the base check any save from an old tab would re-hide credentials right
+    # after UI_HIDE_CREDENTIALS=false was set in .env.
     hide_credentials = cfg.get_hide_credentials()
-    enable_hide = not hide_credentials and bool(data.get("hide_credentials"))
+    enable_hide = (not hide_credentials and data.get("hide_credentials") is True
+                   and not (isinstance(base, dict) and base.get("hide_credentials") is True))
     if not str(data.get("ui_pin") or "").strip():
         data["pin_required"] = False
     remote_pw_changed = (data.get("remote_password") is not None
