@@ -483,7 +483,10 @@ function _buildPayload() {
     // keys are then dropped from the payload and the server leaves .env alone.
     email: document.getElementById("email")?.value,
     password: document.getElementById("password")?.value,
-    hide_credentials: document.getElementById("hide_credentials").checked,
+    // Left out while the toggle is locked on (credentials already hidden), so
+    // an old tab can't turn hiding back on after .env was changed.
+    hide_credentials: document.getElementById("hide_credentials").disabled
+      ? undefined : document.getElementById("hide_credentials").checked,
     pin_required: document.getElementById("pin_required").checked,
     ui_pin: document.getElementById("ui_pin").value,
     earns_enabled: document.getElementById("earns_enabled").checked,
