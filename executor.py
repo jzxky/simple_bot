@@ -2,7 +2,6 @@
 ActionExecutor: maps Action.kind to handler functions that drive the browser.
 """
 
-import json
 import os
 import queue
 import random
@@ -18,6 +17,7 @@ import browser
 import action_log
 import item_images
 import travel_parser
+import yellow_pages
 from urllib.parse import quote, urljoin
 
 
@@ -1354,15 +1354,11 @@ def _get_online_local_players(state: GameState) -> list:
 
 
 def _get_city_residents(city: str, own_name: str) -> list:
-    """Fetch all players whose home city matches, via updateusers.php."""
-    browser.page().goto(_u("/skin/updateusers.php?q=1"), wait_until="domcontentloaded", timeout=15000)
-    text = browser.page().inner_text("body")
-    try:
-        data = json.loads(text)
-    except Exception:
-        return []
+    """Players whose home city matches, from the yellow pages list (read from
+    the game at most every 3 hours)."""
+    data, _fresh = yellow_pages.fetch_all()
     return [
-        p["userName"] for p in data
+        p["userName"] for p in (data or [])
         if p.get("userHomeCity") == city and p.get("userName") != own_name
     ]
 
@@ -1430,11 +1426,9 @@ def handle_bulk_add_launder_contacts(action: Action, state: GameState):
         state.add_log("Bulk launder: not in home city — aborting.")
         return
 
-    try:
-        page.goto(_u("/skin/updateusers.php?q=1"), wait_until="domcontentloaded", timeout=15000)
-        data = json.loads(page.inner_text("body"))
-    except Exception as e:
-        state.add_log(f"Bulk launder: failed to load user list ({e}).")
+    data, _fresh = yellow_pages.fetch_all()
+    if not data:
+        state.add_log("Bulk launder: failed to load the yellow pages player list.")
         return
 
     # Existing clients (banklaunder.asp) already have a deal — skip them.
@@ -3705,22 +3699,12 @@ def _get_public_business_owner(business_name: str, state: GameState) -> "str | N
     # The owner is whoever holds the top job in the city where the robbery
     # was performed (the bot's current city), not necessarily its home city.
     city = state.current_city or state.home_city
-    browser.page().goto(_u("/skin/updateusers.php?q=1"), wait_until="domcontentloaded", timeout=15000)
-    try:
-        data = json.loads(browser.page().inner_text("body"))
-    except Exception:
-        state.add_log("Failed to parse users for public business payback.")
+    career = "Mayor" if job == "Mayor" else yellow_pages.TOP_JOB_CAREER.get(job)
+    data = yellow_pages.fetch_career(career) if career else None
+    if data is None:
+        state.add_log(f"Failed to load the yellow pages {career or job} page for public business payback.")
         return None
-    # The top-job title appears in userOccupation for most careers, but in
-    # userRank for Customs (occupation is the generic "Customs", so the
-    # Airport's Commissioner-General is only visible there) — match either.
-    owner = next(
-        (p["userName"] for p in data
-         if (p.get("userHomeCity") or "").strip() == city
-         and ((p.get("userOccupation") or "").strip() == job
-              or (p.get("userRank") or "").strip() == job)),
-        None,
-    )
+    owner = yellow_pages.holder(data, job, city)
     if not owner:
         state.add_log(f"No {job} found in {city} for payback.")
     return owner
