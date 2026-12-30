@@ -140,7 +140,7 @@ DEFAULT_CONFIG = {
     },
     "players": {
         "enabled": True,
-        "refresh_interval_minutes": 30
+        "refresh_interval_minutes": 180
     },
     "gym": {
         "enabled": False,

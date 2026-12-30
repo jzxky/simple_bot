@@ -3,13 +3,12 @@ Player list management. Storage is handled by player_db (SQLite).
 Public API is unchanged so bot.py / executor.py need no updates.
 """
 
-import json
 import time
 
 import browser
-import urls
 import config as cfg
 import hub_errors
+import yellow_pages
 from tasks.base import Task
 import player_db as _db
 
@@ -17,12 +16,12 @@ _db.init_db()
 
 DEAD_CITIES = {"heaven", "hell", "locked"}
 EXCLUDED_CITIES = {"manila"}
-_DEFAULT_REFRESH_INTERVAL = 30 * 60
 
 
 def _refresh_interval() -> int:
-    minutes = cfg.load().get("players", {}).get("refresh_interval_minutes", 30)
-    return max(1, int(minutes)) * 60
+    """The setting, but never under the yellow pages' 3-hour minimum."""
+    minutes = cfg.load().get("players", {}).get("refresh_interval_minutes", 180)
+    return max(yellow_pages.MIN_FULL_INTERVAL, max(1, int(minutes)) * 60)
 
 
 def load() -> dict:
@@ -55,7 +54,7 @@ def load() -> dict:
 def refresh() -> int:
     """Refresh the local player list. Returns active player count.
     With Player Hub configured this mirrors the hub (which decides births and
-    deaths); otherwise it fetches updateusers.php and updates SQLite."""
+    deaths); otherwise it reads the yellow pages (at most every 3 hours) and updates SQLite."""
     import sync_client
     if sync_client.hub_managed():
         sync_client.mirror_from_hub()
@@ -64,33 +63,23 @@ def refresh() -> int:
     return count
 
 
-def fetch_skins_raw() -> "list | None":
-    """Fetch the updateusers.php JSON list unchanged. None on failure."""
-    try:
-        browser.page().goto(
-            urls.BASE_URL + "/skin/updateusers.php?q=1",
-            wait_until="domcontentloaded", timeout=15000,
-        )
-        raw = json.loads(browser.page().inner_text("body"))
-        browser.page().goto(urls.BASE_URL + "/main.asp", wait_until="domcontentloaded", timeout=15000)
-        browser.record_nav_success()
-    except Exception as e:
-        err = str(e)
-        if any(kw in err for kw in ("Timeout", "net::", "ERR_")):
-            browser.record_nav_failure()
-        return None
-    return raw if isinstance(raw, list) else None
+def fetch_skins_raw(force: bool = False) -> "list | None":
+    """The player list in the old skins JSON's shape, built from the yellow
+    pages career pages (the skins JSON broke in 2026-12). Read from the game at
+    most every 3 hours; None when there's no new read since the last one."""
+    entries, fresh = yellow_pages.fetch_all(force=force)
+    return entries if fresh else None
 
 
 def _refresh_impl() -> "tuple[int, int]":
-    """Fetch from updateusers.php, update SQLite. Returns (active count, dead-marked count)."""
+    """Read the yellow pages, update SQLite. Returns (active count, dead-marked count).
+    Inside the 3-hour window (nothing new read) this changes nothing."""
     raw = fetch_skins_raw()
     if raw is None:
-        return 0, 0
+        return _db.get_active_count(), 0
 
     seen = set()
     player_list = []
-    pic_urls = []
     for p in raw:
         name = p.get("userName", "")
         if not name:
@@ -100,20 +89,18 @@ def _refresh_impl() -> "tuple[int, int]":
             continue
         occupation = p.get("userOccupation", p.get("userJob", ""))
         rank       = p.get("userRank", "")
-        pic_url    = p.get("userPicLink", "")
         is_dead    = homecity.lower() in DEAD_CITIES
-        player_list.append({
+        entry = {
             "username": name, "homecity": homecity,
             "occupation": occupation, "rank": rank, "active": not is_dead,
-            "pic_url": pic_url,
-        })
-        if pic_url:
-            pic_urls.append(pic_url)
+        }
+        if p.get("userPicLink"):
+            entry["pic_url"] = p["userPicLink"]
+        player_list.append(entry)
         if not is_dead:
             seen.add(name)
 
     _db.upsert_players(player_list)
-    _download_player_images(pic_urls)
 
     marked = 0
     prev_active = _db.get_active_count()
@@ -127,7 +114,7 @@ def _refresh_impl() -> "tuple[int, int]":
 
 
 def download_player_images(raw: list):
-    """Cache avatars for every entry in a raw updateusers.php list."""
+    """Cache avatars for every entry that has one (the yellow pages list has none)."""
     _download_player_images([p.get("userPicLink", "") for p in raw if p.get("userPicLink")])
 
 

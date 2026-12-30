@@ -3,7 +3,6 @@ Periodically checks whether the player's eligible top job is vacant in their hom
 Sets snipe_top_job_pending to trigger SnipeTopJobTask when the position is open.
 """
 
-import json
 import os
 import time
 from datetime import datetime
@@ -11,6 +10,7 @@ import config as cfg
 import browser
 import paths
 import urls
+import yellow_pages
 from state import GameState, parse_state
 from tasks.base import Task
 
@@ -73,9 +73,12 @@ class CheckTopJobTask(Task):
         top_job = state.next_rank
         promo_url = TOP_JOB_MAP[top_job]
 
+        # Only the next rank's career page on the yellow pages (2 page loads).
+        career = yellow_pages.TOP_JOB_CAREER[top_job]
         try:
-            browser.page().goto(urls.BASE_URL + "/skin/updateusers.php?q=1", wait_until="domcontentloaded", timeout=15000)
-            raw = json.loads(browser.page().inner_text("body"))
+            raw = yellow_pages.fetch_career(career)
+            if raw is None:
+                raise RuntimeError(f"couldn't read the yellow pages {career} page")
             browser.page().goto(urls.BASE_URL + "/main.asp", wait_until="domcontentloaded", timeout=15000)
             browser.record_nav_success()
             parse_state(browser.page().content(), browser.current_url(), state)
@@ -96,15 +99,8 @@ class CheckTopJobTask(Task):
                     pass
             return
 
-        # The incumbent's top-job title appears in userOccupation for most careers,
-        # but in userRank for Customs (occupation is the generic "Customs") — match either.
-        match = next(
-            (p["userName"] for p in raw
-             if p.get("userHomeCity", "").strip() == state.home_city
-             and (p.get("userOccupation", "").strip() == top_job
-                  or p.get("userRank", "").strip() == top_job)),
-            None,
-        )
+        # Offline holders are listed too, so they count as holding the job.
+        match = yellow_pages.holder(raw, top_job, state.home_city)
 
         if match:
             state.add_log(f"CheckTopJob: {top_job} unavailable — occupied by: {match}")

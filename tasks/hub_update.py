@@ -1,7 +1,7 @@
 """
 Hub update — every 10 minutes, report what the bot sees to Player Hub.
 
-Sends the skins JSON unchanged, the bot's current city with that city's active
+Sends the player list (yellow pages, at most every 3 hours), the bot's current city with that city's active
 list, the global online list, and any profile pages the hub asked for on the
 previous update. The hub detects births/deaths, career changes, online time
 and city presence; this task never decides player state itself.
@@ -67,10 +67,10 @@ class HubUpdateTask(Task):
         self._fetch_requested_profiles(state)
 
         payload = {"observed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+        # Yellow pages list, read at most every 3 hours; sent only when new.
         raw = players.fetch_skins_raw()
         if raw is not None:
             payload["skins_players"] = raw
-            players.download_player_images(raw)
         if state.online_players:
             payload["online_players"] = sorted(state.online_players)
             payload["jailed_players"] = sorted(state.jail_players)

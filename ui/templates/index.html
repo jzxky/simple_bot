@@ -2247,13 +2247,13 @@
               <div class="setting-row">
                 <label for="player_refresh_interval">Update every</label>
                 <select id="player_refresh_interval" style="width:120px" onchange="autoSave()">
-                  {% for m in [1, 2, 5, 10, 15, 30, 60] %}
+                  {% for m in [1, 2, 5, 10, 15, 30, 60, 180, 360, 720] %}
                   <option value="{{ m }}" {% if _every == m %}selected{% endif %}>{{ m }} min</option>
                   {% endfor %}
-                  {% if _every not in [1, 2, 5, 10, 15, 30, 60] %}<option value="{{ _every }}" selected>{{ _every }} min</option>{% endif %}
+                  {% if _every not in [1, 2, 5, 10, 15, 30, 60, 180, 360, 720] %}<option value="{{ _every }}" selected>{{ _every }} min</option>{% endif %}
                 </select>
               </div>
-              <p class="setting-note">How often the player list is refreshed, and in server mode how often it syncs with the hub.</p>
+              <p class="setting-note">How often the player list is refreshed, and in server mode how often it syncs with the hub. The full list is read from the game's Yellow Pages at most every 3 hours, whatever this is set to.</p>
             </div>
             <div class="settings-group player-hub-only" style="grid-column: 1 / -1{% if not _server %};display:none{% endif %}">
               <h3>Player Hub</h3>
