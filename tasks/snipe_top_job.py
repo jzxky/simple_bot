@@ -306,13 +306,17 @@ class SnipeTopJobTask(Task):
                 return False
             if not dest["open"]:
                 is_home = target_city.lower() == (state.home_city or "").lower()
-                if not dest["href"] or not (is_home or cfg.load().get("travel", {}).get("ignore_closed", False)):
+                if not dest["can_depart"] or not (is_home or cfg.load().get("travel", {}).get("ignore_closed", False)):
                     state.add_log(f"SnipeTopJob: {target_city} is closed ({dest['reason']}).")
                     return False
                 state.add_log(f"SnipeTopJob: {target_city} is closed ({dest['reason']}) — override on, travelling anyway.")
-            href = dest["href"]
-            depart_url = href if href.startswith("http") else urls.BASE_URL + "/travel/" + href
-            browser.navigate_page(pg, depart_url)
+            if dest["post"]:
+                travel_parser.submit_vehicle_depart(pg, dest, urls.BASE_URL)
+                browser._wait_for_cloudflare_on(pg)
+            else:
+                href = dest["href"]
+                depart_url = href if href.startswith("http") else urls.BASE_URL + "/travel/" + href
+                browser.navigate_page(pg, depart_url)
             state.add_log(f"SnipeTopJob: departed to {target_city} by vehicle.")
             return True
         except Exception as e:

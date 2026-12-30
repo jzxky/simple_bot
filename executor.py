@@ -7486,13 +7486,21 @@ def _handle_travel(action: Action, state: GameState) -> int:
             state.add_log(f"Travel: {target} not available on travel.asp.")
             return 0
         if not dest["open"]:
-            if not ignore_closed or not dest["href"]:
+            if not ignore_closed or not dest["can_depart"]:
                 _closed_city_cooldown(state, target, dest["reason"])
                 return 0
             state.add_log(f"Travel: {target} is closed ({dest['reason']}) — {closed_ok_note}, travelling anyway.")
-        match_href = dest["href"]
-        url = _u(match_href) if match_href.startswith("/") else urls.BASE_URL + "/travel/" + match_href
-        _nav(url, state)
+        if dest["post"]:
+            # Current game: travel.asp departs through a POST form
+            # (vehicletravel=<City>), submitted from the loaded page.
+            page = browser.page()
+            travel_parser.submit_vehicle_depart(page, dest, urls.BASE_URL)
+            browser._wait_for_cloudflare_on(page)
+            _refresh_state(state)
+        else:
+            match_href = dest["href"]
+            url = _u(match_href) if match_href.startswith("/") else urls.BASE_URL + "/travel/" + match_href
+            _nav(url, state)
         if not _check_session(state):
             return 0
         soup = BeautifulSoup(state.page_html, "html.parser")
